@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>004 · Integration use cases</title>
+<link rel="stylesheet" href="cards.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+</head><body>
+<nav class="topnav"><a class="back" href="index.html">← All cards</a><span class="title">004 · Integration use cases</span></nav>
+<div class="hero"><div class="label">Card 004 · Design · Dec 27, 2026</div><h1>DailyNotes: integration use cases</h1>
+<p>How DailyNotes is connected to the other Daily apps and to Google and Microsoft: every connection as an event, what it creates where, and its phase.</p></div>
+<div class="layout"><aside class="toc"><h4>On this page</h4>
+<a href="#idea">The idea</a><a href="#map">DailyNotes's events</a><a href="#sends">Sent by DailyNotes</a><a href="#receives">Received by DailyNotes</a><a href="#envelope">What an event looks like</a><a href="#rules">Rules for events</a><a href="#loops">No echo loops</a><a href="#all">The whole suite's integration catalog</a></aside>
+<main class="main">
+<div class="section" id="idea"><div class="sh"><h2>The idea</h2></div>
+<div class="say"><b>Fred's rule</b>Every feature of any Daily app is connected to the other apps' features. The apps send events to each other, and using one app creates a component in another app when it applies.</div>
+<div class="card"><ul><li>DailyNotes sends 10 kinds of events and receives 11; 16 of them are in phase 1 (start small, near-zero cost).</li><li>P1 is the first, low-cost version; P2 next; P3 later.</li><li>The full catalog for the whole suite is at the bottom, the same in every Daily repo.</li></ul></div>
+</div>
+
+<div class="section" id="map"><div class="sh"><h2>DailyNotes's events</h2></div>
+<div class="diagram"><h4>What DailyNotes sends and receives</h4><div class="mermaid">
+flowchart LR
+    ME["DailyNotes"]:::core
+    ME -- "note.meeting.detected&lt;br/&gt;note.reminder.created&lt;br/&gt;note.todo.created" --> O_Calendar["DailyCalendar"]:::svc
+    ME -- "note.agenda.item.added&lt;br/&gt;note.promote.requested&lt;br/&gt;note.todo.completed" --> O_Documents["DailyDocuments"]:::svc
+    ME -- "note.todo.completed" --> O_Meetings["DailyMeetings"]:::svc
+    ME -- "dailytask/1" --> O_Tasks["DailyTasks"]:::svc
+    I_Calendar["DailyCalendar"]:::svc -- "calendar.event.created&lt;br/&gt;calendar.event.starting&lt;br/&gt;calendar.event.updated" --> ME
+    I_Documents["DailyDocuments"]:::svc -- "document.comment.assigned&lt;br/&gt;document.decision.recorded&lt;br/&gt;document.minutes.approved" --> ME
+    I_Meetings["DailyMeetings"]:::svc -- "meeting.action.assigned&lt;br/&gt;meeting.transcript.ready" --> ME
+    I_Tasks["DailyTasks"]:::svc -- "dailytask.task.warn" --> ME
+    G["Google"]:::ext -. "connector" .- ME
+    MS["Microsoft"]:::ext -. "connector" .- ME
+    classDef user fill:#ffffff,stroke:#0073cf,stroke-width:2px,color:#0c2340
+    classDef core fill:#0c2340,stroke:#e8a020,stroke-width:2px,color:#ffffff
+    classDef gov fill:#0f3460,stroke:#0073cf,stroke-width:1.5px,color:#ffffff
+    classDef svc fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+    classDef data fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ai fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ext fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+</div></div>
+</div>
+
+<div class="section" id="sends"><div class="sh"><h2>Sent by DailyNotes</h2></div>
+<div class="card flush"><table>
+<tr><th>ID</th><th>Fred does</th><th>Event</th><th>Creates or changes in</th><th>What</th><th>Outside system</th><th>Phase</th></tr>
+<tr><td><b style="white-space:nowrap">IU-01</b></td><td>Add a to-do with a due date</td><td><code>note.todo.created</code></td><td>DailyCalendar</td><td>A suggested time block on or before the due day (a hold Fred can accept)</td><td>Google Calendar (the hold, when accepted)</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-02</b></td><td>Write "meet Bill Tuesday at 10" in a note</td><td><code>note.meeting.detected</code></td><td>DailyCalendar</td><td>A draft event for Fred's OK</td><td>Google Calendar (after OK)</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-03</b></td><td>"Turn this note into a document"</td><td><code>note.promote.requested</code></td><td>DailyDocuments</td><td>A new document from the note, linked both ways</td><td>Google Docs copy, if Fred asks</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-04</b></td><td>Label a note agenda for an event</td><td><code>note.agenda.item.added</code></td><td>DailyDocuments</td><td>An item added to that meeting's agenda document</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-05</b></td><td>Check off a to-do that came from a meeting</td><td><code>note.todo.completed</code></td><td>DailyDocuments, DailyMeetings</td><td>The action item marked done in the minutes and the meeting record</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-06</b></td><td>Set a reminder</td><td><code>note.reminder.created</code></td><td>DailyCalendar</td><td>The reminder shown on the day view</td><td>None</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-07</b></td><td>Save any note</td><td><code>note.created / note.updated</code></td><td>Suite search</td><td>Indexed so every app's agent can find it</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-08</b></td><td>Morning digest task</td><td><code>dailytask/1 result</code></td><td>DailyTasks</td><td>The DailyNotes tile and iMessage line</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-50</b></td><td>Import Google Keep</td><td><code>import.finished</code></td><td>DailyNotes, Suite search</td><td>Notes, labels and checklists from a Google Takeout export</td><td>Google Takeout file</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-52</b></td><td>Import OneNote pages</td><td><code>import.finished</code></td><td>DailyNotes</td><td>Notes from OneNote sections</td><td>Microsoft Graph OneNote</td><td><span class="pill">P3</span></td></tr>
+</table></div>
+</div>
+
+<div class="section" id="receives"><div class="sh"><h2>Received by DailyNotes</h2></div>
+<div class="card flush"><table>
+<tr><th>ID</th><th>From</th><th>Fred does</th><th>Event</th><th>Creates or changes in</th><th>What</th><th>Outside system</th><th>Phase</th></tr>
+<tr><td><b style="white-space:nowrap">IU-10</b></td><td>DailyDocuments</td><td>A comment assigned to Fred</td><td><code>document.comment.assigned</code></td><td>DailyNotes</td><td>A review to-do linked to the comment</td><td>Google Docs comments, when the document is linked</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-12</b></td><td>DailyDocuments</td><td>Approve meeting minutes</td><td><code>document.minutes.approved</code></td><td>DailyNotes, DailyCalendar</td><td>To-dos for action items not yet created; follow-up holds</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-15</b></td><td>DailyDocuments</td><td>Write "Decision:" in a document</td><td><code>document.decision.recorded</code></td><td>DailyNotes, Suite search</td><td>A decision note with the link; findable from any app</td><td>None</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-21</b></td><td>DailyCalendar</td><td>Create a meeting event</td><td><code>calendar.event.created</code></td><td>DailyNotes</td><td>A prep note: open to-dos and last decisions with those people</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-23</b></td><td>DailyCalendar</td><td>Move or cancel an event</td><td><code>calendar.event.updated / cancelled</code></td><td>DailyDocuments, DailyNotes, DailyMeetings</td><td>Agenda date, prep note and meeting record follow the change</td><td>Google Calendar</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-25</b></td><td>DailyCalendar</td><td>An event is 10 minutes away</td><td><code>calendar.event.starting</code></td><td>DailyMeetings, DailyNotes</td><td>The briefing (agenda, prep note, open to-dos) as a notification and iMessage</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-26</b></td><td>DailyCalendar</td><td>A focus block starts</td><td><code>calendar.focus.started</code></td><td>DailyNotes</td><td>The to-dos best done in that block, shown first</td><td>None</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-28</b></td><td>DailyCalendar</td><td>An invitation arrives by email</td><td><code>calendar.invite.received</code></td><td>DailyCalendar, DailyNotes</td><td>A tentative event and a to-do to reply</td><td>Email (SES inbound)</td><td><span class="pill">P3</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-30</b></td><td>DailyMeetings</td><td>Upload a recording or transcript of a call</td><td><code>meeting.transcript.ready</code></td><td>DailyDocuments, DailyNotes, Suite search</td><td>A minutes draft; action items as to-dos; the transcript searchable</td><td>Zoom, Meet or Teams files Fred saves</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-31</b></td><td>DailyMeetings</td><td>An action item for someone else</td><td><code>meeting.action.assigned</code></td><td>DailyNotes</td><td>A waiting-on to-do with the owner and due date</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-40</b></td><td>DailyTasks</td><td>A task warns (for example costs past 80%)</td><td><code>dailytask.task.warn</code></td><td>DailyNotes</td><td>A to-do to look at it, linked to the tile</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+</table></div>
+</div>
+
+<div class="section" id="envelope"><div class="sh"><h2>What an event looks like</h2></div>
+<div class="card"><pre class="code">{
+  "spec": "daily-event/1",
+  "id": "evt-2026-12-27-7f3c",             unique; a repeat with the same id is ignored
+  "type": "calendar.event.created",
+  "source": "dailycalendar",
+  "time": "2026-12-27T15:04:10Z",
+  "user": "fred",                           whose data this is
+  "subject": "dailycalendar:event:ev-91a2", the item the event is about
+  "origin": "google",                       suite, google, microsoft, apple, zoom, or import
+  "correlation_id": "corr-55d0",            the same for every event in one chain
+  "causation_id": "evt-2026-12-27-7f2a",    the event that caused this one
+  "data": { }                               small; a link to fetch more, never a copy of private content
+}</pre></div>
+</div>
+
+<div class="section" id="rules"><div class="sh"><h2>Rules for events</h2></div>
+<div class="card"><ol><li>Every change in a Daily app sends one event to the daily-suite bus. Apps subscribe only to what they need (an EventBridge rule per subscription).</li><li>Each item has one owner app. Other apps keep a link to it (subject), never a copy that can drift.</li><li>No echo loops: a change that came from Google is never sent back to Google; a chain stops after 5 steps (causation_id).</li><li>Each event is handled once: the receiving app records the event id before acting (a DynamoDB conditional write).</li><li>Things that reach other people (invitations, shared documents, messages) are created as drafts for Fred's OK unless a rule he set allows them.</li><li>Every event and what it created are visible in the item's history ("created from your note on Dec 27").</li></ol></div>
+</div>
+
+<div class="section" id="loops"><div class="sh"><h2>No echo loops</h2></div>
+<div class="diagram"><h4>A change from Google flows through the suite but never back to Google</h4><div class="mermaid">
+flowchart LR
+    G["Google Calendar"]:::ext -- "push notification" --> CON["Google connector"]:::core
+    CON -- "origin google" --> BUS["daily-suite bus"]:::svc
+    BUS --> CAL["DailyCalendar"]:::core
+    CAL -- "calendar.event.updated,&lt;br/&gt;origin google" --> BUS
+    BUS --> DOC["DailyDocuments&lt;br/&gt;agenda date"]:::core
+    BUS --> NOTE["DailyNotes&lt;br/&gt;prep note"]:::core
+    BUS -. "origin is google:&lt;br/&gt;not sent back" .-> CON
+    CAL -- "Fred moves it in DailyCalendar,&lt;br/&gt;origin suite" --> BUS
+    BUS -- "origin suite: send" --> CON
+    CON --> G
+    classDef user fill:#ffffff,stroke:#0073cf,stroke-width:2px,color:#0c2340
+    classDef core fill:#0c2340,stroke:#e8a020,stroke-width:2px,color:#ffffff
+    classDef gov fill:#0f3460,stroke:#0073cf,stroke-width:1.5px,color:#ffffff
+    classDef svc fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+    classDef data fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ai fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ext fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+</div></div>
+</div>
+
+<div class="section" id="all"><div class="sh"><h2>The whole suite's integration catalog</h2></div>
+<div class="card flush"><table>
+<tr><th>ID</th><th>From</th><th>Fred does</th><th>Event</th><th>Creates or changes in</th><th>What</th><th>Outside system</th><th>Phase</th></tr>
+<tr><td><b style="white-space:nowrap">IU-01</b></td><td>DailyNotes</td><td>Add a to-do with a due date</td><td><code>note.todo.created</code></td><td>DailyCalendar</td><td>A suggested time block on or before the due day (a hold Fred can accept)</td><td>Google Calendar (the hold, when accepted)</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-02</b></td><td>DailyNotes</td><td>Write "meet Bill Tuesday at 10" in a note</td><td><code>note.meeting.detected</code></td><td>DailyCalendar</td><td>A draft event for Fred's OK</td><td>Google Calendar (after OK)</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-03</b></td><td>DailyNotes</td><td>"Turn this note into a document"</td><td><code>note.promote.requested</code></td><td>DailyDocuments</td><td>A new document from the note, linked both ways</td><td>Google Docs copy, if Fred asks</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-04</b></td><td>DailyNotes</td><td>Label a note agenda for an event</td><td><code>note.agenda.item.added</code></td><td>DailyDocuments</td><td>An item added to that meeting's agenda document</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-05</b></td><td>DailyNotes</td><td>Check off a to-do that came from a meeting</td><td><code>note.todo.completed</code></td><td>DailyDocuments, DailyMeetings</td><td>The action item marked done in the minutes and the meeting record</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-06</b></td><td>DailyNotes</td><td>Set a reminder</td><td><code>note.reminder.created</code></td><td>DailyCalendar</td><td>The reminder shown on the day view</td><td>None</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-07</b></td><td>DailyNotes</td><td>Save any note</td><td><code>note.created / note.updated</code></td><td>Suite search</td><td>Indexed so every app's agent can find it</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-08</b></td><td>DailyNotes</td><td>Morning digest task</td><td><code>dailytask/1 result</code></td><td>DailyTasks</td><td>The DailyNotes tile and iMessage line</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-10</b></td><td>DailyDocuments</td><td>A comment assigned to Fred</td><td><code>document.comment.assigned</code></td><td>DailyNotes</td><td>A review to-do linked to the comment</td><td>Google Docs comments, when the document is linked</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-11</b></td><td>DailyDocuments</td><td>Create an agenda from the template</td><td><code>document.agenda.created</code></td><td>DailyCalendar, DailyMeetings</td><td>Agenda link on the event; the meeting briefing uses it</td><td>Google Calendar event description</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-12</b></td><td>DailyDocuments</td><td>Approve meeting minutes</td><td><code>document.minutes.approved</code></td><td>DailyNotes, DailyCalendar</td><td>To-dos for action items not yet created; follow-up holds</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-13</b></td><td>DailyDocuments</td><td>Edit a linked document in Google Docs</td><td><code>document.updated (from Google)</code></td><td>DailyDocuments</td><td>A new version pulled in, with who changed it</td><td>Google Drive change notification</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-14</b></td><td>DailyDocuments</td><td>Ask for review by a date</td><td><code>document.review.requested</code></td><td>DailyCalendar</td><td>A suggested review block before the date</td><td>None</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-15</b></td><td>DailyDocuments</td><td>Write "Decision:" in a document</td><td><code>document.decision.recorded</code></td><td>DailyNotes, Suite search</td><td>A decision note with the link; findable from any app</td><td>None</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-16</b></td><td>DailyDocuments</td><td>Export to Word</td><td><code>document.exported</code></td><td>None</td><td>A Word copy in OneDrive</td><td>Microsoft OneDrive</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-17</b></td><td>DailyDocuments</td><td>Morning review task</td><td><code>dailytask/1 result</code></td><td>DailyTasks</td><td>The DailyDocuments tile</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-20</b></td><td>DailyCalendar</td><td>Create a meeting event</td><td><code>calendar.event.created</code></td><td>DailyDocuments</td><td>An agenda draft from the template and past notes with those people</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-21</b></td><td>DailyCalendar</td><td>Create a meeting event</td><td><code>calendar.event.created</code></td><td>DailyNotes</td><td>A prep note: open to-dos and last decisions with those people</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-22</b></td><td>DailyCalendar</td><td>Create a meeting event</td><td><code>calendar.event.created</code></td><td>DailyMeetings</td><td>A meeting record, and a room when DailyMeetings rooms exist</td><td>Zoom, Meet or Teams link kept if the event has one</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-23</b></td><td>DailyCalendar</td><td>Move or cancel an event</td><td><code>calendar.event.updated / cancelled</code></td><td>DailyDocuments, DailyNotes, DailyMeetings</td><td>Agenda date, prep note and meeting record follow the change</td><td>Google Calendar</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-24</b></td><td>DailyCalendar</td><td>An event changes in Google Calendar</td><td><code>calendar.event.* (from Google)</code></td><td>DailyCalendar, then IU-20 to IU-23</td><td>The change mirrored here, then the same chain as above</td><td>Google Calendar push notification</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-25</b></td><td>DailyCalendar</td><td>An event is 10 minutes away</td><td><code>calendar.event.starting</code></td><td>DailyMeetings, DailyNotes</td><td>The briefing (agenda, prep note, open to-dos) as a notification and iMessage</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-26</b></td><td>DailyCalendar</td><td>A focus block starts</td><td><code>calendar.focus.started</code></td><td>DailyNotes</td><td>The to-dos best done in that block, shown first</td><td>None</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-27</b></td><td>DailyCalendar</td><td>An event changes in Outlook or iCloud</td><td><code>calendar.event.* (from Microsoft or Apple)</code></td><td>DailyCalendar, then IU-20 to IU-23</td><td>Mirrored, then the same chain</td><td>Microsoft Graph, iCloud CalDAV</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-28</b></td><td>DailyCalendar</td><td>An invitation arrives by email</td><td><code>calendar.invite.received</code></td><td>DailyCalendar, DailyNotes</td><td>A tentative event and a to-do to reply</td><td>Email (SES inbound)</td><td><span class="pill">P3</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-29</b></td><td>DailyCalendar</td><td>Morning today and week-ahead tasks</td><td><code>dailytask/1 result</code></td><td>DailyTasks</td><td>The DailyCalendar tiles</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-30</b></td><td>DailyMeetings</td><td>Upload a recording or transcript of a call</td><td><code>meeting.transcript.ready</code></td><td>DailyDocuments, DailyNotes, Suite search</td><td>A minutes draft; action items as to-dos; the transcript searchable</td><td>Zoom, Meet or Teams files Fred saves</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-31</b></td><td>DailyMeetings</td><td>An action item for someone else</td><td><code>meeting.action.assigned</code></td><td>DailyNotes</td><td>A waiting-on to-do with the owner and due date</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-32</b></td><td>DailyMeetings</td><td>The meeting ends</td><td><code>meeting.ended</code></td><td>DailyCalendar</td><td>The event marked held, the minutes link added, follow-up holds suggested</td><td>Google Calendar event description</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-33</b></td><td>DailyMeetings</td><td>A decision is made</td><td><code>meeting.decision.recorded</code></td><td>DailyDocuments, Suite search</td><td>A line in the decision log document</td><td>None</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-34</b></td><td>DailyMeetings</td><td>"Let's meet again in two weeks"</td><td><code>meeting.followup.requested</code></td><td>DailyCalendar</td><td>A draft follow-up event for Fred's OK</td><td>Google Calendar (after OK)</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-35</b></td><td>DailyMeetings</td><td>A Zoom cloud recording finishes</td><td><code>meeting.transcript.ready (from Zoom)</code></td><td>DailyMeetings, then IU-30</td><td>The recording fetched automatically</td><td>Zoom webhook (paid Zoom plan)</td><td><span class="pill">P3</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-36</b></td><td>DailyMeetings</td><td>Morning today task</td><td><code>dailytask/1 result</code></td><td>DailyTasks</td><td>The DailyMeetings tile</td><td>None</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-40</b></td><td>DailyTasks</td><td>A task warns (for example costs past 80%)</td><td><code>dailytask.task.warn</code></td><td>DailyNotes</td><td>A to-do to look at it, linked to the tile</td><td>None</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-41</b></td><td>DailyTasks</td><td>The morning run finishes</td><td><code>dailytask.run.finished</code></td><td>DailyCalendar</td><td>The planner uses the results in its morning plan</td><td>None</td><td><span class="pill open">P2</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-50</b></td><td>DailyNotes</td><td>Import Google Keep</td><td><code>import.finished</code></td><td>DailyNotes, Suite search</td><td>Notes, labels and checklists from a Google Takeout export</td><td>Google Takeout file</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-51</b></td><td>DailyDocuments</td><td>Import a Google Doc or Word file</td><td><code>document.imported</code></td><td>DailyDocuments, Suite search</td><td>A DailyDocuments document, linked to the original</td><td>Google Drive, OneDrive</td><td><span class="pill lean">P1</span></td></tr>
+<tr><td><b style="white-space:nowrap">IU-52</b></td><td>DailyNotes</td><td>Import OneNote pages</td><td><code>import.finished</code></td><td>DailyNotes</td><td>Notes from OneNote sections</td><td>Microsoft Graph OneNote</td><td><span class="pill">P3</span></td></tr>
+</table></div>
+</div>
+
+</main></div>
+<script src="cards.js"></script>
+</body></html>

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>005 · Connectors</title>
+<link rel="stylesheet" href="cards.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+</head><body>
+<nav class="topnav"><a class="back" href="index.html">← All cards</a><span class="title">005 · Connectors</span></nav>
+<div class="hero"><div class="label">Card 005 · Design · Dec 27, 2026</div><h1>Connectors: Google, Microsoft, Apple, Zoom</h1>
+<p>How the Daily apps extend the systems Fred already uses: what is open for personal accounts, how changes flow in and out, and what phase 1 includes.</p></div>
+<div class="layout"><aside class="toc"><h4>On this page</h4>
+<a href="#stance">Not an island</a><a href="#arch">How connectors work</a><a href="#table">Outside systems, for personal accounts</a><a href="#p1">Phase 1: start small, near-zero cost</a><a href="#cant">What isn't possible (and the way around it)</a><a href="#signin">Sign-in, tokens and security</a></aside>
+<main class="main">
+<div class="section" id="stance"><div class="sh"><h2>Not an island</h2></div>
+<div class="card"><ul><li>The Daily apps extend Google and Microsoft where those are open, and use standards (ICS, CalDAV) everywhere else.</li><li>Each Daily app keeps its own copy and a link to the outside item, so nothing is lost if an account is disconnected.</li><li>Start small: personal Google and Microsoft accounts, free APIs, nothing that bills while idle.</li></ul></div>
+</div>
+
+<div class="section" id="arch"><div class="sh"><h2>How connectors work</h2></div>
+<div class="diagram"><h4>One connector per outside system, joined to the suite by events</h4><div class="mermaid">
+flowchart LR
+    subgraph OUT["Outside systems"]
+        GC["Google Calendar"]:::ext
+        GD["Google Docs and Drive"]:::ext
+        MS["Microsoft Graph&lt;br/&gt;Outlook, OneDrive"]:::ext
+        AP["iCloud CalDAV"]:::ext
+    end
+    GC & GD & MS -- "push notifications" --> HOOK["Webhook endpoint&lt;br/&gt;API Gateway HTTP API"]:::gov
+    AP -. "checked every few minutes" .-> POLL["Scheduled checker&lt;br/&gt;Lambda"]:::core
+    HOOK --> CON["Connector Lambdas&lt;br/&gt;one per system"]:::core
+    POLL --> CON
+    CON -- "daily events" --> BUS["daily-suite bus"]:::svc
+    BUS -- "changes to send out" --> CON
+    CON --> GC & GD & MS & AP
+    CON --> TOK[("Tokens&lt;br/&gt;SSM SecureString,&lt;br/&gt;encrypted")]:::data
+    CON --> MAP[("Links&lt;br/&gt;our item to theirs,&lt;br/&gt;last sync position")]:::data
+    REN["Scheduler&lt;br/&gt;renew subscriptions"]:::svc --> CON
+    classDef user fill:#ffffff,stroke:#0073cf,stroke-width:2px,color:#0c2340
+    classDef core fill:#0c2340,stroke:#e8a020,stroke-width:2px,color:#ffffff
+    classDef gov fill:#0f3460,stroke:#0073cf,stroke-width:1.5px,color:#ffffff
+    classDef svc fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+    classDef data fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ai fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ext fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+</div></div>
+</div>
+
+<div class="section" id="table"><div class="sh"><h2>Outside systems, for personal accounts</h2></div>
+<div class="card flush"><table>
+<tr><th>System</th><th>Open for a personal account?</th><th>Changes come in by</th><th>We change it with</th><th>Permission asked</th><th>Phase</th><th>Cost</th></tr>
+<tr><td><b>Google Calendar</b></td><td>Yes</td><td>Push notifications to our HTTPS endpoint, renewed in code before they expire; then a sync token for what changed</td><td>Calendar API</td><td>Calendar events only</td><td><span class="pill lean">P1</span> </td><td>Free</td></tr>
+<tr><td><b>Google Docs and Drive</b></td><td>Yes</td><td>Drive change notifications for linked files</td><td>Docs and Drive APIs</td><td>Only files the app creates or Fred opens with it (drive.file), not all of Drive</td><td><span class="pill lean">P1</span> </td><td>Free</td></tr>
+<tr><td><b>Google Keep</b></td><td>No live API for personal accounts</td><td>Not possible</td><td>Not possible</td><td>None</td><td><span class="pill lean">P1</span> (import only)</td><td>Free</td></tr>
+<tr><td><b>Google Takeout</b></td><td>Yes</td><td>Fred downloads an export file and uploads it</td><td>Not applicable</td><td>None</td><td><span class="pill lean">P1</span> </td><td>Free</td></tr>
+<tr><td><b>Google Meet</b></td><td>Partly</td><td>Not for personal accounts (recordings and transcripts need a paid Workspace plan)</td><td>Calendar events can carry a Meet link</td><td>None beyond Calendar</td><td><span class="pill lean">P1</span> (links only)</td><td>Free</td></tr>
+<tr><td><b>Outlook calendar (personal Microsoft account)</b></td><td>Yes</td><td>Microsoft Graph change notifications, renewed every few days in code</td><td>Graph calendar API</td><td>Calendars.ReadWrite</td><td><span class="pill open">P2</span> </td><td>Free</td></tr>
+<tr><td><b>OneDrive and Word</b></td><td>Yes</td><td>Graph change notifications for linked files</td><td>Graph files API; an Office add-in to work inside Word</td><td>Files.ReadWrite (app folder first)</td><td><span class="pill open">P2</span> </td><td>Free</td></tr>
+<tr><td><b>OneNote</b></td><td>Yes</td><td>Checked on a schedule (no push for page changes)</td><td>Graph OneNote API</td><td>Notes.ReadWrite</td><td><span class="pill">P3</span> </td><td>Free</td></tr>
+<tr><td><b>Teams meetings</b></td><td>Partly</td><td>Transcripts need a business license</td><td>Graph can create meeting links</td><td>None at first</td><td><span class="pill">P3</span> </td><td>Free</td></tr>
+<tr><td><b>Apple iCloud Calendar</b></td><td>Yes</td><td>CalDAV, checked every few minutes</td><td>CalDAV</td><td>An app-specific password Fred creates</td><td><span class="pill open">P2</span> </td><td>Free</td></tr>
+<tr><td><b>Zoom (free plan)</b></td><td>Partly</td><td>Free plan has local recording only: Fred uploads the file</td><td>Zoom API can create meetings</td><td>Meeting read and write</td><td><span class="pill open">P2</span> </td><td>Free</td></tr>
+<tr><td><b>Any calendar by email</b></td><td>Yes</td><td>Replies to our invitations (later, SES inbound)</td><td>Standard ICS invitations by email</td><td>None</td><td><span class="pill open">P2</span> </td><td>About $0.10 per 1,000 emails (SES)</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="p1"><div class="sh"><h2>Phase 1: start small, near-zero cost</h2></div>
+<div class="card"><ul><li>Inside the suite: the daily-suite bus and the P1 events between DailyNotes, DailyDocuments, DailyCalendar and DailyTasks.</li><li>Google Calendar two-way, Google Docs and Drive for linked documents, Google Keep import from Takeout.</li><li>Meetings from files: Fred uploads a recording or transcript from Zoom, Meet or Teams, and the minutes and to-dos follow.</li><li>No paid plans, no phone numbers, no video rooms. Cost: Lambda, EventBridge (about $1 per million events), API Gateway and DynamoDB at personal volume, which is pennies a month.</li></ul></div>
+</div>
+
+<div class="section" id="cant"><div class="sh"><h2>What isn't possible (and the way around it)</h2></div>
+<div class="card"><ul><li>Live sync with Google Keep on a personal account: Google offers its Keep API only to Workspace business accounts.</li><li>Automatic Meet or Teams transcripts on personal accounts: both need paid business plans. Uploading the file works.</li><li>Changing Google's own screens: we can add our agent inside Docs and Calendar with a Google Workspace add-on (P3), but not change how Google's apps work.</li></ul></div>
+</div>
+
+<div class="section" id="signin"><div class="sh"><h2>Sign-in, tokens and security</h2></div>
+<div class="card"><ul><li>Fred connects each account once with that company's own sign-in (OAuth). We ask for the narrowest permission that works (see the table).</li><li>Tokens are kept encrypted in SSM Parameter Store, readable only by that connector's Lambda; Fred can disconnect any account at any time.</li><li>For Fred alone, Google shows an "unverified app" notice he clicks through; Google's app verification is needed only before other people use it.</li><li>Google's OAuth app is set to "In production" (not "Testing"), because tokens of apps in Testing expire after 7 days; for one user it stays unverified, which is allowed.</li><li>Webhook calls are checked: Google's channel token, Microsoft's client state, and a shared secret in the URL path; anything else is refused.</li></ul></div>
+</div>
+
+</main></div>
+<script src="cards.js"></script>
+</body></html>

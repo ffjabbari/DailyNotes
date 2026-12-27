@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DailyNotes · Cards</title>
+<link rel="stylesheet" href="cards.css">
+</head>
+<body>
+<nav class="topnav"><span class="title">DailyNotes</span><span class="tag">Working idea · for discussion</span></nav>
+<div class="hero">
+  <div class="label">Architecture cards · part of the Daily suite</div>
+  <h1>DailyNotes</h1>
+  <p>Everything Google Keep does (notes, checklists, labels, reminders, images, voice notes, sharing), plus an agent that captures what Fred says, files it, turns it into to-dos, reminds him at the right time, and answers questions about his notes, by voice or text.</p>
+</div>
+<div class="wrap">
+  <div class="info-box">
+    <h3>How to read these cards</h3>
+    <p>Card 001 is the idea and the architecture. Card 002 lists the use cases with a proposal for what version 1 keeps. Card 003 is the
+    Daily suite: how DailyNotes connects to DailyTasks, DailyCalendar, DailyNotes, DailyDocuments and DailyMeetings. It is the same in every Daily repo.</p>
+  </div>
+  <div class="cards-grid">
+    <div class="card" onclick="window.location.href='001-idea.html'">
+      <div class="card-number">001</div>
+      <div class="card-icon">📝</div>
+      <span class="card-tag">Idea</span>
+      <h2>001 · The idea and architecture</h2>
+      <p>Keep's features plus an agent that captures, files, links and recalls notes by voice or text; the architecture on AWS; daily tasks; connections.</p>
+      <div class="card-footer"><span class="status">Ready</span><a class="card-link" href="001-idea.html">Open →</a></div>
+    </div>
+    <div class="card" onclick="window.location.href='002-use-cases.html'">
+      <div class="card-number">002</div>
+      <div class="card-icon">🧭</div>
+      <span class="card-tag">Design</span>
+      <h2>002 · Use cases</h2>
+      <p>21 use cases in groups, each marked with whether Google Keep has it and a Keep, Later or Decide proposal for version 1.</p>
+      <div class="card-footer"><span class="status">Ready</span><a class="card-link" href="002-use-cases.html">Open →</a></div>
+    </div>
+    <div class="card" onclick="window.location.href='003-daily-suite.html'">
+      <div class="card-number">003</div>
+      <div class="card-icon">🔗</div>
+      <span class="card-tag">Design</span>
+      <h2>003 · The Daily suite</h2>
+      <p>How all the Daily apps connect: one sign-in, events between apps, agents that talk to each other, who owns what, and the build order.</p>
+      <div class="card-footer"><span class="status">Ready</span><a class="card-link" href="003-daily-suite.html">Open →</a></div>
+    </div>
+  </div>
+  <footer class="site">DailyNotes · working ideas, subject to change.</footer>
+</div>
+</body>
+</html>

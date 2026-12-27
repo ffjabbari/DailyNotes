@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>001 · The idea and architecture</title>
+<link rel="stylesheet" href="cards.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+</head><body>
+<nav class="topnav"><a class="back" href="index.html">← All cards</a><span class="title">001 · The idea and architecture</span></nav>
+<div class="hero"><div class="label">Card 001 · Idea · Dec 27, 2026</div><h1>DailyNotes: notes you can talk to</h1>
+<p>Everything Google Keep does (notes, checklists, labels, reminders, images, voice notes, sharing), plus an agent that captures what Fred says, files it, turns it into to-dos, reminds him at the right time, and answers questions about his notes, by voice or text.</p></div>
+<div class="layout"><aside class="toc"><h4>On this page</h4>
+<a href="#one">The idea in one minute</a><a href="#google">What Google Keep does today</a><a href="#superset">What we add: the agentic superset</a><a href="#talk">Voice and text</a><a href="#agents">The agents</a><a href="#arch">Architecture on AWS</a><a href="#flow">A spoken note becomes a to-do and a reminder</a><a href="#data">What it stores</a><a href="#daily">DailyTaskable: its daily tasks</a><a href="#connect">How it connects to the other Daily apps</a><a href="#google-sync">Living next to Google Keep</a><a href="#decide">Decisions to make</a><a href="#next">Next steps</a></aside>
+<main class="main">
+<div class="section" id="one"><div class="sh"><h2>The idea in one minute</h2></div>
+<div class="say"><b>Fred's idea</b>DailyNotes is a superset of what Google Keep does, but an agentic AI version that supports both voice and text, DailyTaskable and connected to the other Daily apps.</div>
+<div class="card"><ul><li>Talk or type a thought; the agent saves it as the right kind of note (plain note, checklist, reminder) with labels.</li><li>Ask "what did I write about the SBA demo?" and get the answer with links to the notes.</li><li>Action items from DailyMeetings and review requests from DailyDocuments land here as checklists, with owners and due dates.</li><li>Every morning the Daily Tasks tab shows what is due today and what came in overnight.</li></ul></div>
+</div>
+
+<div class="section" id="google"><div class="sh"><h2>What Google Keep does today</h2></div>
+<div class="card flush"><table>
+<tr><th>Area</th><th>What Google Keep does</th></tr>
+<tr><td><b>Notes and lists</b></td><td>Text notes and checklists, with titles, colors and backgrounds</td></tr>
+<tr><td><b>Organize</b></td><td>Labels, pin, archive, trash, search by text, color, label and type</td></tr>
+<tr><td><b>Reminders</b></td><td>Time and place reminders, repeating reminders</td></tr>
+<tr><td><b>Media</b></td><td>Images in notes, drawings, voice notes with a transcript, grab text from images</td></tr>
+<tr><td><b>Share</b></td><td>Collaborators on a note, real-time sync across devices</td></tr>
+<tr><td><b>Elsewhere</b></td><td>Copy a note to Google Docs, use Keep beside Docs and Gmail, web, phone and watch apps</td></tr>
+</table></div>
+<div class="note">From the public product. Everything here is in version 1's scope to match, unless card 002 says Later.</div>
+</div>
+
+<div class="section" id="superset"><div class="sh"><h2>What we add: the agentic superset</h2></div>
+<div class="card flush"><table>
+<tr><th>Capability</th><th>What the agent does</th></tr>
+<tr><td><b>Capture by voice, hands free</b></td><td>"Note: call the bank about the SBA form by Friday" becomes a to-do with a due date and the label Finance</td></tr>
+<tr><td><b>Auto-filing</b></td><td>Suggests labels, merges duplicates, links related notes, and keeps a short summary on long notes</td></tr>
+<tr><td><b>Ask your notes</b></td><td>Answers questions across all notes with citations to the notes it used (retrieval over S3 Vectors)</td></tr>
+<tr><td><b>Smart reminders</b></td><td>Reminds when it matters: before a related meeting, when a document is shared, or at a time the calendar is free</td></tr>
+<tr><td><b>To-dos with owners</b></td><td>Checklist items can carry an owner, due date and source (meeting, document) and roll up into a daily list</td></tr>
+<tr><td><b>Daily digest</b></td><td>A morning summary: due today, overdue, new from meetings, notes worth revisiting</td></tr>
+<tr><td><b>Agent hand-off</b></td><td>"Turn this note into a document" or "put this on my calendar" through the other Daily apps' agents</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="talk"><div class="sh"><h2>Voice and text</h2></div>
+<div class="card"><ul><li>"Note this: the Moodle test server needs a bigger disk."</li><li>"Make a checklist for the demo: slides, test accounts, the cost report."</li><li>"What's on my list for today?" (spoken answer, then the list on screen)</li><li>"Remind me about the EIN letter when I'm at my desk tomorrow morning."</li><li>"Read me my notes about BuyStock."</li></ul></div>
+<div class="note">Every action works by voice or text, through the same agent and the same checks. Voice uses Amazon Transcribe and Polly; no audio is kept unless the app's purpose is to keep it (card 002 says where).</div>
+</div>
+
+<div class="section" id="agents"><div class="sh"><h2>The agents</h2></div>
+<div class="card flush"><table>
+<tr><th>Agent</th><th>Job</th><th>Acts on its own?</th></tr>
+<tr><td><b>Notes agent (LangGraph)</b></td><td>Understands the request, picks the note type, files it, answers questions, hands off to other apps</td><td>Creates and edits Fred's own notes; asks before sharing</td></tr>
+<tr><td><b>Organizer (daily task)</b></td><td>Overnight: labels, duplicates, links, summaries, stale notes</td><td>Suggests; applies only safe changes (labels, links)</td></tr>
+<tr><td><b>Reminder runner</b></td><td>Fires reminders at their time or event</td><td>Yes, for Fred's own reminders</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="arch"><div class="sh"><h2>Architecture on AWS</h2></div>
+<div class="diagram"><h4>DailyNotes on AWS (us-east-1, work2)</h4><div class="mermaid">
+flowchart LR
+    F(("Fred&lt;br/&gt;browser or phone")):::user --> CF["CloudFront&lt;br/&gt;React app"]:::svc
+    F -. "voice" .-> TR["Transcribe&lt;br/&gt;and Polly"]:::ai
+    CF --> API["API Gateway&lt;br/&gt;Cognito sign-in"]:::gov
+    API --> AG["Notes agent&lt;br/&gt;LangGraph on Lambda"]:::core
+    API --> APP["Notes API&lt;br/&gt;Lambda"]:::core
+    AG --> POL{"Policy check"}:::gov --> TOOLS["MCP tools&lt;br/&gt;notes, labels,&lt;br/&gt;reminders, search"]:::svc
+    TOOLS --> DDB[("DynamoDB&lt;br/&gt;notes, labels,&lt;br/&gt;reminders")]:::data
+    TOOLS --> S3[("S3&lt;br/&gt;images, voice memos")]:::data
+    TOOLS --> VEC[("S3 Vectors&lt;br/&gt;note search")]:::data
+    AG --> BR["Bedrock"]:::ai
+    SCH["EventBridge Scheduler&lt;br/&gt;reminders"]:::svc --> APP
+    APP -- "events" --> BUS["daily-suite bus"]:::svc
+    AG -- "A2A" --> OTHER["Other Daily agents"]:::ext
+    DT["dailytask-dailynotes-&lt;br/&gt;digest"]:::core --> DDB
+    classDef user fill:#ffffff,stroke:#0073cf,stroke-width:2px,color:#0c2340
+    classDef core fill:#0c2340,stroke:#e8a020,stroke-width:2px,color:#ffffff
+    classDef gov fill:#0f3460,stroke:#0073cf,stroke-width:1.5px,color:#ffffff
+    classDef svc fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+    classDef data fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ai fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ext fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+</div></div>
+<div class="card flush"><table>
+<tr><th>Part</th><th>Service</th><th>Why</th></tr>
+<tr><td><b>App</b></td><td>React on S3 and CloudFront, under the private area of the website</td><td>Same sign-in as the Daily Tasks tab</td></tr>
+<tr><td><b>API and agent</b></td><td>API Gateway with a Cognito authorizer; Lambda; LangGraph</td><td>Per use, zero idle cost</td></tr>
+<tr><td><b>Notes</b></td><td>DynamoDB on demand</td><td>Fast lookups by user, label, due date</td></tr>
+<tr><td><b>Files</b></td><td>S3 for images and kept voice memos</td><td>Cheap, encrypted</td></tr>
+<tr><td><b>Search</b></td><td>S3 Vectors with Titan embeddings</td><td>Pennies at this size (Education card 012)</td></tr>
+<tr><td><b>Reminders</b></td><td>EventBridge Scheduler, one schedule per reminder</td><td>Exact times, no polling</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="flow"><div class="sh"><h2>A spoken note becomes a to-do and a reminder</h2></div>
+<div class="diagram"><h4>A spoken note becomes a to-do and a reminder</h4><div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant F as Fred
+    participant T as Transcribe
+    participant A as Notes agent
+    participant P as Policy check
+    participant D as Notes store
+    participant S as Scheduler
+    F->>T: speaks, call the bank about the SBA form by Friday
+    T-->>A: text
+    A->>A: a to-do, due Friday, label Finance
+    A->>P: may create a note and a reminder for Fred
+    P-->>A: allowed
+    A->>D: save the checklist item with its source, voice
+    A->>S: reminder Friday 9 a.m.
+    A-->>F: saved, I'll remind you Friday at 9 (spoken and on screen)
+</div></div>
+</div>
+
+<div class="section" id="data"><div class="sh"><h2>What it stores</h2></div>
+<div class="card flush"><table>
+<tr><th>Thing</th><th>What it holds</th></tr>
+<tr><td><b>Note</b></td><td>Title, body, type (note, checklist, voice memo), color, pinned, archived, labels, links, source (typed, voice, meeting, document)</td></tr>
+<tr><td><b>Checklist item</b></td><td>Text, done, owner, due date, source note</td></tr>
+<tr><td><b>Reminder</b></td><td>Time or event trigger, repeat rule, status</td></tr>
+<tr><td><b>Label</b></td><td>Name, color, rules for auto-labeling</td></tr>
+<tr><td><b>Attachment</b></td><td>Image or kept voice memo in S3, with extracted text</td></tr>
+<tr><td><b>Embedding</b></td><td>One per note chunk in S3 Vectors, for search</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="daily"><div class="sh"><h2>DailyTaskable: its daily tasks</h2></div>
+<div class="card flush"><table>
+<tr><th>Task</th><th>What the Daily Tasks tile shows</th><th>When</th></tr>
+<tr><td><b>digest</b></td><td>Due today, overdue, new to-dos from meetings and documents</td><td>mac-login, daily</td></tr>
+<tr><td><b>organize</b></td><td>What the organizer changed or suggests (labels, duplicates)</td><td>daily</td></tr>
+</table></div>
+<div class="note">Each task is a Lambda in this repo, tagged and listed in the DailyTasks registry with the <code>dailytaskable</code> module (standard <code>dailytask/1</code>). No change to DailyTasks is needed.</div>
+</div>
+
+<div class="section" id="connect"><div class="sh"><h2>How it connects to the other Daily apps</h2></div>
+<div class="card flush"><table>
+<tr><th>App</th><th>Connection</th></tr>
+<tr><td><b>DailyTasks</b></td><td>Two daily tasks (above); the Daily Tasks tab shows them</td></tr>
+<tr><td><b>DailyCalendar</b></td><td>A to-do can get a time slot; reminders can follow events ("before my 2 p.m.")</td></tr>
+<tr><td><b>DailyMeetings</b></td><td>Action items arrive as checklist notes with owners; meeting prep notes</td></tr>
+<tr><td><b>DailyDocuments</b></td><td>"Turn this note into a document"; review requests become to-dos</td></tr>
+</table></div>
+<div class="note">Card 003 has the whole suite.</div>
+</div>
+
+<div class="section" id="google-sync"><div class="sh"><h2>Living next to Google Keep</h2></div>
+<div class="card"><ul><li>Google Keep's public API is limited to Google Workspace business accounts, so a live two-way sync is not planned.</li><li>One-time import from Google Takeout (Keep exports notes as files): notes, labels, checklists and images.</li><li>Export of everything to Markdown and JSON at any time.</li></ul></div>
+</div>
+
+<div class="section" id="decide"><div class="sh"><h2>Decisions to make</h2></div>
+<div class="card flush"><table>
+<tr><th>Question</th><th>Options</th><th>My lean, for discussion</th></tr>
+<tr><td><b>Replace Keep or live next to it</b></td><td>Import once and switch; or keep both</td><td>Import once and switch, once version 1 is good enough</td></tr>
+<tr><td><b>Keep voice memos</b></td><td>Text only; or the audio too</td><td>Text by default; keep audio only when Fred says "keep the recording"</td></tr>
+<tr><td><b>Sharing with others</b></td><td>Version 1 single user; or collaborators</td><td>Single user in version 1</td></tr>
+<tr><td><b>Phone</b></td><td>Web app on the phone; or a native app</td><td>Web app (installable) first</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="next"><div class="sh"><h2>Next steps</h2></div>
+<div class="card"><ol><li>Fred picks Keep, Later or Decide for each use case in card 002.</li><li>Requirements and data model cards, then the build (first in the suite build order).</li><li>Shared pieces built once here and reused: the voice path, the agent template, the suite sign-in for an app with an API.</li></ol></div>
+</div>
+
+</main></div>
+<script src="cards.js"></script>
+</body></html>

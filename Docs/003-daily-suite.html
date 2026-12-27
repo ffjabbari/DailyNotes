@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>003 · The Daily suite</title>
+<link rel="stylesheet" href="cards.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+</head><body>
+<nav class="topnav"><a class="back" href="index.html">← All cards</a><span class="title">003 · The Daily suite</span></nav>
+<div class="hero"><div class="label">Card 003 · Design · Dec 27, 2026</div><h1>The Daily suite: one family of agentic apps</h1>
+<p>DailyTasks, DailyCalendar, DailyNotes, DailyDocuments and DailyMeetings are separate repos and separate apps, but one family: one sign-in, one event bus, agents that ask each other for help, and one morning view on the Daily Tasks tab.</p></div>
+<div class="layout"><aside class="toc"><h4>On this page</h4>
+<a href="#why">Why one suite</a><a href="#map">The suite</a><a href="#shared">Shared foundations</a><a href="#events">Events between apps</a><a href="#meeting">One meeting, across the suite</a><a href="#a2a">Agents talking to agents</a><a href="#owner">Who owns what</a><a href="#rules">Rules every Daily app follows</a><a href="#order">Build order</a><a href="#cost">Cost</a></aside>
+<main class="main">
+<div class="section" id="why"><div class="sh"><h2>Why one suite</h2></div>
+<div class="card"><ul><li>Each app stands alone and can be built, tested and taken down on its own. Each repo name says what goes in it.</li><li>Together they cover what Google Calendar, Keep, Docs and Meet do, plus agents that act for Fred by voice or text.</li><li>The value is in the connections: a meeting booked in DailyCalendar gets a room in DailyMeetings, an agenda in DailyDocuments, and its action items in DailyNotes, without Fred copying anything.</li><li>Every app is DailyTaskable: its morning summary appears as a tile on the Daily Tasks tab (standard dailytask/1).</li></ul></div>
+</div>
+
+<div class="section" id="map"><div class="sh"><h2>The suite</h2></div>
+<div class="diagram"><h4>The Daily apps and what they share</h4><div class="mermaid">
+flowchart LR
+    FRED(("Fred&lt;br/&gt;voice or text")):::user --> SIGN{"One sign-in&lt;br/&gt;Cognito with MFA"}:::gov
+    SIGN --> CAL["DailyCalendar&lt;br/&gt;agent"]:::core
+    SIGN --> NOTE["DailyNotes&lt;br/&gt;agent"]:::core
+    SIGN --> DOC["DailyDocuments&lt;br/&gt;agent"]:::core
+    SIGN --> MEET["DailyMeetings&lt;br/&gt;agent"]:::core
+    CAL & NOTE & DOC & MEET <-->|A2A| DIR["Agent directory&lt;br/&gt;Agent Cards"]:::svc
+    CAL & NOTE & DOC & MEET -- "events" --> BUS["daily-suite&lt;br/&gt;EventBridge bus"]:::svc
+    BUS --> CAL & NOTE & DOC & MEET
+    CAL & NOTE & DOC & MEET -- "manifests" --> REG[("DailyTasks&lt;br/&gt;registry")]:::data
+    REG --> RUN["DailyTask runner"]:::core --> TAB["Daily Tasks tab"]:::core
+    CAL & NOTE & DOC & MEET --> SRCH[("Suite search&lt;br/&gt;S3 Vectors")]:::data
+    classDef user fill:#ffffff,stroke:#0073cf,stroke-width:2px,color:#0c2340
+    classDef core fill:#0c2340,stroke:#e8a020,stroke-width:2px,color:#ffffff
+    classDef gov fill:#0f3460,stroke:#0073cf,stroke-width:1.5px,color:#ffffff
+    classDef svc fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+    classDef data fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ai fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ext fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+</div></div>
+</div>
+
+<div class="section" id="shared"><div class="sh"><h2>Shared foundations</h2></div>
+<div class="card flush"><table>
+<tr><th>Foundation</th><th>How</th><th>Why</th></tr>
+<tr><td><b>One sign-in</b></td><td>The Cognito user pool that already protects Docs2 and the Daily Tasks tab, with MFA. Each app's API checks the same token.</td><td>One login for everything, nothing new to secure</td></tr>
+<tr><td><b>Event bus</b></td><td>One EventBridge bus, daily-suite, in work2. Apps publish what happened and subscribe to what they care about.</td><td>Apps stay loosely joined: one can be down without breaking the others</td></tr>
+<tr><td><b>Agents</b></td><td>Each app has a LangGraph agent on Lambda that publishes an A2A Agent Card. Agents ask each other through A2A, signed with IAM.</td><td>"Put this on my calendar" from inside DailyNotes just works</td></tr>
+<tr><td><b>Tools</b></td><td>MCP tools per app (calendar.find_time, notes.create, docs.draft, meetings.start) behind each app's policy check.</td><td>Agents act only through checked, logged tools</td></tr>
+<tr><td><b>Voice</b></td><td>Amazon Transcribe and Polly, the pattern from Education card 015: browser to Transcribe with a short-lived URL.</td><td>Same voice everywhere; no audio stored by default</td></tr>
+<tr><td><b>Search</b></td><td>Each app indexes its own items in S3 Vectors under its own prefix; a suite search asks all of them.</td><td>"What did we decide about the budget?" across notes, docs and meetings</td></tr>
+<tr><td><b>Morning view</b></td><td>Each app's daily tasks in the DailyTasks registry; tiles on the Daily Tasks tab and the morning iMessage.</td><td>One place to start the day</td></tr>
+<tr><td><b>Look and feel</b></td><td>One React style (navy and white) and one top bar that switches between apps.</td><td>It feels like one product</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="events"><div class="sh"><h2>Events between apps</h2></div>
+<div class="card flush"><table>
+<tr><th>Event</th><th>Sent by</th><th>Used by</th></tr>
+<tr><td><b>calendar.event.created / updated / cancelled</b></td><td>DailyCalendar</td><td>DailyMeetings (create or move the room), DailyDocuments (agenda), DailyNotes (prep note)</td></tr>
+<tr><td><b>calendar.event.starting</b></td><td>DailyCalendar (10 minutes before)</td><td>DailyMeetings (open the room), the agent (spoken briefing)</td></tr>
+<tr><td><b>meeting.ended</b></td><td>DailyMeetings</td><td>DailyNotes (action items), DailyDocuments (minutes), DailyCalendar (follow-up holds)</td></tr>
+<tr><td><b>meeting.transcript.ready</b></td><td>DailyMeetings</td><td>DailyDocuments, suite search</td></tr>
+<tr><td><b>note.created / note.reminder.due</b></td><td>DailyNotes</td><td>DailyCalendar (time-boxing a to-do), the agent (reminder)</td></tr>
+<tr><td><b>document.shared / comment.added</b></td><td>DailyDocuments</td><td>DailyNotes (review to-do), DailyCalendar (review time)</td></tr>
+<tr><td><b>dailytask.run.finished</b></td><td>DailyTasks</td><td>Any app that wants yesterday's state</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="meeting"><div class="sh"><h2>One meeting, across the suite</h2></div>
+<div class="diagram"><h4>A meeting from booking to follow-up</h4><div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant F as Fred
+    participant C as DailyCalendar
+    participant M as DailyMeetings
+    participant D as DailyDocuments
+    participant N as DailyNotes
+    participant T as DailyTasks
+    F->>C: by voice, book 30 minutes with Bill next week about the SBA demo
+    C->>C: find a time that fits both calendars and Fred's focus time
+    C->>M: A2A, create a room for the event
+    C->>D: A2A, draft an agenda from the last notes about Bill
+    C-->>F: Tuesday 10 a.m. booked, invite sent, agenda attached
+    T->>C: morning run, today's events
+    T-->>F: tile and iMessage, SBA demo with Bill at 10
+    M->>F: 10 minutes before, briefing with the agenda
+    F->>M: holds the meeting, the agent transcribes and takes notes
+    M->>N: meeting ended, action items become checklist notes with owners
+    M->>D: minutes document with decisions and links
+    N->>C: follow-up to-do gets a time slot
+</div></div>
+</div>
+
+<div class="section" id="a2a"><div class="sh"><h2>Agents talking to agents</h2></div>
+<div class="card"><ul><li>Each agent's Agent Card lists its skills, for example DailyCalendar: find_time, book_event, todays_agenda; DailyNotes: capture, search, make_checklist.</li><li>An agent asks another only through its skills, never by reading the other app's tables.</li><li>Every A2A call carries who it is for (Fred's user ID) and is checked by the receiving app's policy check, deny by default.</li><li>Actions that send something to other people (invites, shared documents, messages) need Fred's confirmation, by voice or a tap, unless he has set a rule that allows it.</li></ul></div>
+</div>
+
+<div class="section" id="owner"><div class="sh"><h2>Who owns what</h2></div>
+<div class="card flush"><table>
+<tr><th>Data</th><th>Owned by</th><th>Others may</th></tr>
+<tr><td><b>Events, calendars, availability, booking pages</b></td><td>DailyCalendar</td><td>Read free or busy and today's agenda through its agent</td></tr>
+<tr><td><b>Notes, checklists, labels, reminders, voice memos</b></td><td>DailyNotes</td><td>Create notes and to-dos through its agent</td></tr>
+<tr><td><b>Documents, comments, versions, sharing</b></td><td>DailyDocuments</td><td>Create drafts and read shared documents through its agent</td></tr>
+<tr><td><b>Rooms, recordings, transcripts, meeting notes</b></td><td>DailyMeetings</td><td>Read transcripts and summaries through its agent</td></tr>
+<tr><td><b>Daily runs and their results</b></td><td>DailyTasks</td><td>Read the latest run</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="rules"><div class="sh"><h2>Rules every Daily app follows</h2></div>
+<div class="card"><ol><li>One repo per app, named DailyXxx; the name says what goes in it.</li><li>Everything on AWS by Terraform, tagged costaware:system = the app; a protected data stack and compute stacks that can go down.</li><li>DailyTaskable from day one: at least one daily task, listed in the DailyTasks registry with the dailytaskable module.</li><li>One sign-in (the shared Cognito pool with MFA); no app has its own passwords.</li><li>Every action works by voice and by text, through the app's agent and its policy check.</li><li>Agents talk through A2A skills and the event bus, never through each other's data.</li><li>Things that reach other people need Fred's yes unless a rule he set allows it.</li><li>Private data stays private: no account IDs, emails or personal content in public repos or pages.</li><li>Real AWS in tests, made-up data until Fred chooses to use his own.</li></ol></div>
+</div>
+
+<div class="section" id="order"><div class="sh"><h2>Build order</h2></div>
+<div class="card flush"><table>
+<tr><th>#</th><th>App</th><th>Why this order</th></tr>
+<tr><td><b>1</b></td><td>DailyNotes</td><td>The smallest app and useful alone; voice capture proves the shared voice and agent pieces; other apps will put to-dos in it</td></tr>
+<tr><td><b>2</b></td><td>DailyCalendar</td><td>The hub for time; it starts the meeting flow and gives the best morning tile</td></tr>
+<tr><td><b>3</b></td><td>DailyDocuments</td><td>Agendas and minutes need it; rich editing and co-editing are the most work in the UI</td></tr>
+<tr><td><b>4</b></td><td>DailyMeetings</td><td>Real-time audio and video is the hardest and costs per minute; it depends on the other three</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="cost"><div class="sh"><h2>Cost</h2></div>
+<div class="card"><ul><li>All apps follow the cost routine: per-use services, compute stacks down at night, data stacks protected.</li><li>Idle cost for the whole suite should stay under a few dollars a month (storage, the toll-free number, Route 53).</li><li>Per use: Bedrock tokens, Transcribe and Polly by the second and character, and for DailyMeetings, real-time media by the attendee-minute.</li><li>Each app's card 001 has its own cost notes; real numbers come from the AWS Price List before each build.</li></ul></div>
+</div>
+
+</main></div>
+<script src="cards.js"></script>
+</body></html>

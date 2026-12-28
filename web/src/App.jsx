@@ -157,6 +157,38 @@ function Note({ n, onEdit, onToggle, onPin, onArchive, onDelete, highlight }) {
   )
 }
 
+
+// This morning's Daily Tasks results (AWS costs first), from the file the DailyTask runner writes; same sign-in, same site.
+function DailyTasksToday() {
+  const [run, setRun] = useState(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    fetch('/docs2/dailytasks/data/latest.json', { cache: 'no-cache', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then(setRun).catch(() => setFailed(true))
+  }, [])
+  if (failed) return null
+  if (!run) return <section className="panel"><h2>This morning</h2><p className="muted">Loading…</p></section>
+  const tasks = run.tasks.filter((t) => t.status !== 'skipped' && t.app !== 'dailynotes')
+  const when = new Date(run.finished || run.started).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  return (
+    <section className="panel morning">
+      <div className="bar"><h2>This morning</h2><span className="muted">{when}</span><a className="more" href="/docs2/dailytasks/">All daily tasks →</a></div>
+      {tasks.map((t) => {
+        const r = t.result || {}
+        const d = r.data || {}
+        return (
+          <div key={`${t.app}/${t.task}`} className={`task s-${t.status}`}>
+            <b>{t.title}</b> <span className={`badge s-${t.status}`}>{t.status}</span>
+            <p>{r.summary || t.reason}</p>
+            {r.widget === 'table' && Array.isArray(d.columns) && (
+              <div className="tbl"><table><thead><tr>{d.columns.map((c, i) => <th key={i}>{String(c)}</th>)}</tr></thead>
+                <tbody>{(d.rows || []).slice(0, 10).map((row, i) => <tr key={i}>{row.map((c, j) => <td key={j}>{c === null || c === undefined ? '—' : String(c)}</td>)}</tr>)}</tbody></table></div>)}
+          </div>)
+      })}
+    </section>
+  )
+}
+
 export default function App() {
   const [notes, setNotes] = useState([])
   const [todos, setTodos] = useState([])
@@ -209,6 +241,7 @@ export default function App() {
       <main className="wrap">
         {error === 'signin' ? <div className="error">Your sign-in has expired. <a href="/docs2/dailynotes/">Sign in again</a>.</div>
           : error && <div className="error">{error} <button className="link" onClick={() => setError('')}>dismiss</button></div>}
+        <DailyTasksToday />
         <div className="top">
           <Capture onSaved={load} setError={setError} />
           <Today todos={todos} onToggle={toggle} />

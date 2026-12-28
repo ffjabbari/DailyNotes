@@ -35,3 +35,10 @@ button.link { background:none; color:var(--blue); padding:0 4px; }
 .error { background:#fee2e2; color:var(--red); border-radius:8px; padding:10px 14px; margin-bottom:12px; }
 footer { text-align:center; color:var(--grey); font-size:12px; margin:20px 0 8px; }
 @media (max-width:760px) { .top { grid-template-columns:1fr; } .bar .search { order:5; flex-basis:100%; } }
+.morning .task { border-top:1px solid var(--line); padding:8px 0; } .morning .task p { margin:4px 0; }
+.morning .more { margin-left:auto; color:var(--blue); text-decoration:none; font-size:13px; }
+.badge { font-size:11px; text-transform:uppercase; border-radius:999px; padding:1px 8px; background:#e8eef7; color:var(--navy); }
+.badge.s-ok { background:#dcfce7; color:#15803d; } .badge.s-warn { background:#fff7e6; color:#8a5a00; }
+.badge.s-error, .badge.s-crashed, .badge.s-timeout { background:#fee2e2; color:var(--red); }
+.tbl { overflow-x:auto; } .tbl table { border-collapse:collapse; font-size:13px; width:100%; }
+.tbl th { text-align:left; background:#e8eef7; color:var(--navy); padding:5px 8px; white-space:nowrap; } .tbl td { border-top:1px solid var(--line); padding:5px 8px; white-space:nowrap; }

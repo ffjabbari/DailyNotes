@@ -199,6 +199,15 @@ resource "aws_lambda_function_url" "api" {
   authorization_type = "NONE"
 }
 
+# AWS also requires lambda:InvokeFunction (only via the URL) for a public function URL; provider 5.x can't express it, so a script adds it.
+resource "terraform_data" "url_invoke" {
+  triggers_replace = [aws_lambda_function.fn["api"].arn, aws_lambda_function_url.api.url_id]
+  provisioner "local-exec" {
+    command     = "env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY AWS_PROFILE=${var.aws_profile} ../../.venv/bin/python ../../scripts/grant-url-invoke.py dailynotes-api"
+    working_dir = path.module
+  }
+}
+
 # ---------- Events out: the table's change stream to the outbox ----------
 
 resource "aws_lambda_event_source_mapping" "outbox" {

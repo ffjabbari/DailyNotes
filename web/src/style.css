@@ -42,3 +42,7 @@ footer { text-align:center; color:var(--grey); font-size:12px; margin:20px 0 8px
 .badge.s-error, .badge.s-crashed, .badge.s-timeout { background:#fee2e2; color:var(--red); }
 .tbl { overflow-x:auto; } .tbl table { border-collapse:collapse; font-size:13px; width:100%; }
 .tbl th { text-align:left; background:#e8eef7; color:var(--navy); padding:5px 8px; white-space:nowrap; } .tbl td { border-top:1px solid var(--line); padding:5px 8px; white-space:nowrap; }
+.msgs { list-style:none; margin:0; padding:0; } .msgs li { border-top:1px solid var(--line); padding:8px 0; }
+.msgs .m-head { display:flex; justify-content:space-between; color:var(--navy); } .msgs .m-body { margin:4px 0; white-space:pre-wrap; }
+.msgs .m-actions { display:flex; gap:12px; align-items:center; font-size:13px; } .msgs .m-actions a { color:var(--blue); }
+.msgs li.replied { opacity:.65; }

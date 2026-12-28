@@ -100,6 +100,14 @@ resource "aws_ssm_parameter" "setting" {
   tags = { "costaware:component" = "settings" }
 }
 
+resource "aws_ssm_parameter" "iu60" {
+  name  = "/daily/suite/integrations/IU-60/enabled"
+  type  = "String"
+  value = "true"
+  lifecycle { ignore_changes = [value] }
+  tags = { "costaware:component" = "settings" }
+}
+
 resource "aws_ssm_parameter" "iu40" {
   name  = "/daily/suite/integrations/IU-40/enabled"
   type  = "String"
@@ -149,6 +157,7 @@ locals {
       { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"], Resource = aws_dynamodb_table.notes.arn },
       { Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = local.models },
       { Effect = "Allow", Action = ["ssm:GetParametersByPath"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/dailynotes*" },
+      { Effect = "Allow", Action = ["s3:GetObject"], Resource = "arn:aws:s3:::${var.results_bucket}/docs2/dailytasks/data/latest.json" },
     ]
     outbox = [
       { Effect = "Allow", Action = ["dynamodb:GetRecords", "dynamodb:GetShardIterator", "dynamodb:DescribeStream", "dynamodb:ListStreams"], Resource = "${aws_dynamodb_table.notes.arn}/stream/*" },
@@ -184,7 +193,7 @@ resource "aws_lambda_function" "fn" {
   memory_size      = each.value.memory
   environment {
     variables = merge(
-      { TABLE_NAME = aws_dynamodb_table.notes.name, BUS_NAME = var.suite_bus_name },
+      { TABLE_NAME = aws_dynamodb_table.notes.name, BUS_NAME = var.suite_bus_name, RESULTS_BUCKET = var.results_bucket },
       each.key == "api" ? { ORIGIN_SECRET = random_password.origin.result } : {}
     )
   }
@@ -227,7 +236,7 @@ resource "aws_lambda_event_source_mapping" "outbox" {
 resource "aws_cloudwatch_event_rule" "inbox" {
   name           = "dailynotes-inbox"
   event_bus_name = var.suite_bus_name
-  event_pattern  = jsonencode({ "detail-type" = ["dailytask.task.warn"] })
+  event_pattern  = jsonencode({ "detail-type" = ["dailytask.task.warn", "contact.message.received"] })
   tags           = { "costaware:component" = "inbox" }
 }
 

@@ -130,6 +130,17 @@ def bedrock_embed(model_id: str, client=None):
     return embed
 
 
+def latest_run(client=None) -> dict | None:
+    """This morning's Daily Tasks run (the file the DailyTask runner writes in the private area)."""
+    import boto3
+
+    try:
+        c = client or boto3.client("s3")
+        return json.loads(c.get_object(Bucket=os.environ["RESULTS_BUCKET"], Key="docs2/dailytasks/data/latest.json")["Body"].read())
+    except Exception:  # noqa: BLE001 - no run yet, or not readable: the summary shows no AWS line
+        return None
+
+
 def put_events(entries: list[dict], bus: str | None = None, client=None) -> None:
     import boto3
 

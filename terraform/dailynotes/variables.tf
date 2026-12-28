@@ -14,3 +14,8 @@ variable "suite_bus_name" {
   type        = string
   default     = "daily-suite"
 }
+
+variable "results_bucket" {
+  description = "The website's private bucket where the DailyTask runner writes runs (docs2/dailytasks/data/). Set in terraform.tfvars."
+  type        = string
+}

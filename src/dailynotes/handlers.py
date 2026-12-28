@@ -37,7 +37,47 @@ def resp(status: int, body) -> dict:
 
 # ---------- API ----------
 
-def route(method: str, path: str, query: dict, body: dict, notes: Notes, model, embed, s: dict, clock=None) -> tuple[int, object]:
+def aws_line(run: dict | None) -> dict | None:
+    """From this morning's Daily Tasks run: the AWS costs task as one short line and two numbers for the website strip."""
+    for t in (run or {}).get("tasks", []):
+        r = t.get("result") or {}
+        d = r.get("data") or {}
+        if t.get("app") == "costaware" and t.get("task") == "aws-costs" and isinstance(d.get("columns"), list):
+            cols = d["columns"]
+            try:
+                mtd = cols.index("Month to date")
+            except ValueError:
+                return {"line": r.get("summary", ""), "status": t.get("status")}
+            share = cols.index("Projected share") if "Projected share" in cols else None
+            total = round(sum(float(row[mtd] or 0) for row in d.get("rows", []) if isinstance(row[mtd], int | float)), 2)
+            top = max((row for row in d.get("rows", []) if share is not None and str(row[share]).endswith("%")),
+                      key=lambda row: float(str(row[share]).rstrip("%")), default=None)
+            return {"total_month": total, "top_account": top[0] if top else None, "top_share": top[share] if top else None,
+                    "line": r.get("summary", ""), "status": t.get("status")}
+    return None
+
+
+def messages(notes: Notes, days: int = 7) -> list[dict]:
+    """Contact-form messages (newest first) still waiting for a reply, from the last week."""
+    out = []
+    for n in notes.recent(label="messages"):
+        open_reply = any(not i.get("done") for i in n.get("items", []))
+        if n.get("source") == "contact" and open_reply:
+            out.append({"id": n["id"], "title": n.get("title", ""), "created": n.get("created", "")})
+    return out[:20]
+
+
+def summary(notes: Notes, run: dict | None, clock=None) -> dict:
+    t = today(clock)
+    due = notes.todos(until=t)
+    msgs = messages(notes)
+    return {"signed_in": True, "date": t.isoformat(), "aws": aws_line(run),
+            "todos_due": len(due), "overdue": sum(1 for x in due if x["due"] < t.isoformat()),
+            "messages_new": len(msgs), "latest_message": msgs[0]["title"] if msgs else None,
+            "morning_run": (run or {}).get("summary")}
+
+
+def route(method: str, path: str, query: dict, body: dict, notes: Notes, model, embed, s: dict, clock=None, latest=None) -> tuple[int, object]:
     """Every API call. Paths are relative to /docs2/dailynotes/api."""
     m = re.fullmatch(r"/notes/(n[0-9a-f]{12})(/items/(\d+)/toggle)?", path)
     if method == "GET" and path == "/notes":
@@ -72,6 +112,8 @@ def route(method: str, path: str, query: dict, body: dict, notes: Notes, model, 
             raise NoteError("ask a question")
         top = agent.rank(agent.unpack(embed(q)) if embed else None, q, notes.all())
         return 200, agent.answer(q, top, model)
+    if method == "GET" and path == "/summary":
+        return 200, summary(notes, latest() if latest else None, clock)
     if method == "GET" and path == "/export":
         return 200, notes.export()
     if method == "GET" and path == "/settings":
@@ -98,7 +140,7 @@ def api_handler(event, context):  # Lambda function URL, reached only through Cl
         s = aws.settings()
         notes = Notes(aws.DynamoTable(os.environ["TABLE_NAME"]), embed=aws.bedrock_embed(s["agent/embed-model"]))
         status, out = route(method, path, event.get("queryStringParameters") or {}, data, notes,
-                            aws.bedrock_model(s["agent/model"]), notes.embed, s)
+                            aws.bedrock_model(s["agent/model"]), notes.embed, s, latest=aws.latest_run)
         return resp(status, out)
     except (NoteError, ValueError) as exc:
         return resp(400, {"error": str(exc)[:300]})
@@ -173,20 +215,32 @@ def handle_inbox(ev: dict, notes: Notes, clock=None) -> str:
                                  "source": "task", "link": f"dailytasks:task:{d.get('app')}/{d.get('task')}"}],
                       "link": f"dailytasks:task:{d.get('app')}/{d.get('task')}"})
         return "created to-do"
+    if ev.get("detail-type") == "contact.message.received":
+        d = detail.get("data") or {}
+        name, email = str(d.get("name", "someone"))[:80], str(d.get("email", ""))[:120]
+        notes.create({"type": "checklist", "title": f"Message from {name}", "labels": ["messages"], "source": "contact",
+                      "body": f"{str(d.get('message', ''))[:4000]}\n\nFrom: {name} <{email}>\nPage: {str(d.get('page', ''))[:200]}",
+                      "items": [{"text": f"Reply to {name} ({email})"[:300], "due": today(clock).isoformat(), "source": "contact",
+                                 "link": f"website:contact:{detail.get('id', '')}"}],
+                      "link": f"website:contact:{detail.get('id', '')}"})
+        return "created message"
     return "ignored"
 
 
 def inbox_handler(event, context):
     from dailynotes import aws
 
-    if event.get("detail-type") == "dailytask.task.warn" and str(aws.settings(prefix="/daily/suite/integrations/").get("IU-40/enabled", "true")) != "true":
+    s = aws.settings(prefix="/daily/suite/integrations/")
+    if event.get("detail-type") == "dailytask.task.warn" and str(s.get("IU-40/enabled", "true")) != "true":
         return "IU-40 is turned off in settings"
+    if event.get("detail-type") == "contact.message.received" and str(s.get("IU-60/enabled", "true")) != "true":
+        return "IU-60 is turned off in settings"
     return handle_inbox(event, Notes(aws.DynamoTable(os.environ["TABLE_NAME"])))
 
 
 # ---------- Morning digest: a dailytask/1 task ----------
 
-def digest(notes: Notes, clock=None) -> dict:
+def digest(notes: Notes, clock=None) -> dict:  # noqa: C901
     t = today(clock)
     due = notes.todos(until=t)
     overdue = [x for x in due if x["due"] < t.isoformat()]
@@ -194,7 +248,9 @@ def digest(notes: Notes, clock=None) -> dict:
     cutoff = since.strftime("%Y-%m-%dT%H:%M:%SZ")
     new_from_apps = [n for n in notes.all(include_archived=False) if n.get("source") not in ("typed", "voice") and n.get("created", "") >= cutoff]
     rows = [[x["due"], x["text"], x["note_title"]] for x in due[:50]]
-    summary = f"{len(due)} due today or earlier ({len(overdue)} overdue), {len(new_from_apps)} new from other apps"
+    msgs = messages(notes)
+    summary = f"{len(due)} due today or earlier ({len(overdue)} overdue), {len(msgs)} new message{'s' if len(msgs) != 1 else ''}, " \
+              f"{len(new_from_apps)} new from other apps"
     return {"standard": "dailytask/1", "status": "warn" if overdue else "ok", "summary": summary[:200], "widget": "table",
             "data": {"columns": ["Due", "To-do", "Note"], "rows": rows},
             "links": [{"title": "Open DailyNotes", "url": "https://ffjconsultingllc.com/docs2/dailynotes/"}]}

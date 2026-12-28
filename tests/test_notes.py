@@ -151,13 +151,42 @@ def test_inbox_turns_a_warning_into_one_todo(notes):
     assert len(todos) == 1 and "AWS costs" in todos[0]["text"] and todos[0]["source"] == "task"
 
 
+def test_contact_message_becomes_a_note_with_a_reply_todo_once(notes):
+    ev = {"detail-type": "contact.message.received", "detail": {"id": "msg-1", "data": {"name": "Alex", "email": "alex@example.com",
+          "message": "Can we talk about a project?", "page": "/"}}}
+    assert handle_inbox(ev, notes, clock=lambda: MON) == "created message"
+    assert handle_inbox(ev, notes, clock=lambda: MON) == "duplicate"
+    m = notes.recent(label="messages")
+    assert len(m) == 1 and m[0]["title"] == "Message from Alex" and m[0]["source"] == "contact" and "project" in m[0]["body"]
+    assert notes.todos(until=date(2026, 12, 28))[0]["text"].startswith("Reply to Alex")
+
+
+def test_summary_for_the_website_strip(notes):
+    from dailynotes.handlers import summary
+    notes.create({"title": "Errands", "items": [{"text": "bank", "due": "2026-12-27"}]})
+    handle_inbox({"detail-type": "contact.message.received", "detail": {"id": "msg-2", "data": {"name": "Sam", "email": "s@example.com", "message": "Hello Fred!"}}},
+                 notes, clock=lambda: MON)
+    run = {"summary": "1 ok", "tasks": [{"app": "costaware", "task": "aws-costs", "status": "ok", "result": {"summary": "work2 ...", "data": {
+        "columns": ["Account", "Yesterday", "Month to date", "Projected", "Budget", "Projected share"],
+        "rows": [["work2", 0.12, 17.83, 20.47, 50, "41%"], ["work", 0.33, 1.4, 1.61, 20, "8%"]]}}}]}
+    s = summary(notes, run, clock=lambda: MON)
+    assert s["aws"]["total_month"] == 19.23 and s["aws"]["top_account"] == "work2" and s["aws"]["top_share"] == "41%"
+    assert s["todos_due"] == 2 and s["overdue"] == 1 and s["messages_new"] == 1 and s["latest_message"] == "Message from Sam"
+    assert summary(notes, None, clock=lambda: MON)["aws"] is None
+
+
+def test_summary_route(notes):
+    status, out = route("GET", "/summary", {}, {}, notes, None, None, S, clock=lambda: MON, latest=lambda: None)
+    assert status == 200 and out["signed_in"] is True and out["aws"] is None
+
+
 def test_digest_is_a_valid_dailytask_result(notes):
     import sys
     sys.path.insert(0, str(__import__("pathlib").Path.home() / "REPO_CURSOR/DailyTasks/src"))
     from dailytasks.standard import validate_result
     notes.create({"title": "Errands", "items": [{"text": "bank", "due": "2026-12-27"}, {"text": "post office", "due": "2026-12-28"}]})
     r = digest(notes, clock=lambda: MON)
-    assert validate_result(r) == [] and r["status"] == "warn" and "2 due today or earlier (1 overdue)" in r["summary"]
+    assert validate_result(r) == [] and r["status"] == "warn" and "2 due today or earlier (1 overdue), 0 new messages" in r["summary"]
 
 
 def test_stream_records_become_events_without_bodies():

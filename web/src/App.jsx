@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // DailyNotes version 1a (Docs/007). The page and its API live under /docs2/dailynotes/, behind the website's sign-in with MFA.
 const API = '/docs2/dailynotes/api'
+// Same-origin hint for the website's home page: "this browser has signed in lately", so it may ask for the Today strip.
+// It holds no secret; the API itself is still behind the sign-in gate.
+const HINT = 'ffj.signedIn'
+const HINT_DAYS = 30
 const COLORS = ['default', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'gray']
 
 async function call(method, path, body) {
@@ -9,9 +13,10 @@ async function call(method, path, body) {
   try {
     r = await fetch(API + path, { method, credentials: 'same-origin', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
   } catch {
+    localStorage.removeItem(HINT)
     throw new Error('signin')  // the sign-in gate redirected (session expired)
   }
-  if (r.redirected || r.status === 401) throw new Error('signin')
+  if (r.redirected || r.status === 401) { localStorage.removeItem(HINT); throw new Error('signin') }
   const data = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(data.error || `error ${r.status}`)
   return data
@@ -157,6 +162,32 @@ function Note({ n, onEdit, onToggle, onPin, onArchive, onDelete, highlight }) {
   )
 }
 
+// Contact-form messages (label "messages"): open until the "Reply to ..." to-do is ticked.
+function Messages({ notes, onToggle, onOpen }) {
+  const msgs = notes.filter((n) => n.labels.includes('messages') && !n.archived)
+  if (msgs.length === 0) return null
+  const open = msgs.filter((n) => n.items?.some((i) => !i.done))
+  return (
+    <section className="panel messages" id="messages">
+      <div className="bar"><h2>Messages</h2><span className="muted">{open.length} waiting for a reply</span></div>
+      <ul className="msgs">{msgs.slice(0, 10).map((n) => {
+        const email = (n.body.match(/<([^<>\s]+@[^<>\s]+)>/) || [])[1]
+        const text = n.body.split('\n\nFrom:')[0]
+        const idx = n.items.findIndex((i) => !i.done)
+        return (
+          <li key={n.id} className={idx < 0 ? 'replied' : ''}>
+            <div className="m-head"><b>{n.title.replace(/^Message from /, '')}</b><span className="when">{n.created.slice(0, 10)}</span></div>
+            <p className="m-body">{text.length > 240 ? text.slice(0, 240) + '…' : text}</p>
+            <div className="m-actions">
+              {email && <a href={`mailto:${email}?subject=${encodeURIComponent('Re: your message to FFJ Consulting')}`}>Reply by email</a>}
+              {idx >= 0 ? <button className="link" onClick={() => onToggle(n.id, idx)}>Mark replied</button> : <span className="muted">replied</span>}
+              <button className="link" onClick={() => onOpen(n.id)}>Open note</button>
+            </div>
+          </li>)
+      })}</ul>
+    </section>
+  )
+}
 
 // This morning's Daily Tasks results (AWS costs first), from the file the DailyTask runner writes; same sign-in, same site.
 function DailyTasksToday() {
@@ -204,6 +235,7 @@ export default function App() {
     try {
       const [n, t] = await Promise.all([call('GET', '/notes' + (label ? `?label=${encodeURIComponent(label)}` : '')), call('GET', '/todos?days=7')])
       setNotes(n); setTodos(t); setError('')
+      localStorage.setItem(HINT, String(Date.now() + HINT_DAYS * 864e5))
     } catch (e) { setError(e.message) } finally { setLoaded(true) }
   }, [label])
   useEffect(() => { load() }, [load])
@@ -242,6 +274,7 @@ export default function App() {
         {error === 'signin' ? <div className="error">Your sign-in has expired. <a href="/docs2/dailynotes/">Sign in again</a>.</div>
           : error && <div className="error">{error} <button className="link" onClick={() => setError('')}>dismiss</button></div>}
         <DailyTasksToday />
+        <Messages notes={notes} onToggle={toggle} onOpen={open} />
         <div className="top">
           <Capture onSaved={load} setError={setError} />
           <Today todos={todos} onToggle={toggle} />

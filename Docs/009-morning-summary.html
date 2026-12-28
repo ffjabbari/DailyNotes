@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>009 · Morning summary</title>
+<link rel="stylesheet" href="cards.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+</head><body>
+<nav class="topnav"><a class="back" href="index.html">← All cards</a><span class="title">009 · Morning summary</span></nav>
+<div class="hero"><div class="label">Card 009 · Built and tested · Dec 28, 2026</div><h1>DailyNotes: morning summary, remember this device, messages</h1>
+<p>What Fred sees first thing in the morning on his Mac and iPhone: AWS cost, to-dos due and new website messages, one click from DailyNotes. Visitors to the website see none of it.</p></div>
+<div class="layout"><aside class="toc"><h4>On this page</h4>
+<a href="#strip">The Today strip</a><a href="#remember">Remember this device</a><a href="#messages">Website messages</a><a href="#iphone">On the iPhone</a><a href="#tests">Tests</a><a href="#cost">Cost</a></aside>
+<main class="main">
+<div class="section" id="strip"><div class="sh"><h2>The Today strip</h2></div>
+<div class="diagram"><h4>Who sees what</h4><div class="mermaid">
+sequenceDiagram
+    participant H as Home page
+    participant G as Sign-in gate (edge)
+    participant A as DailyNotes API
+    participant R as Daily Tasks results
+    H->>H: hint from DailyNotes in this browser? (no secret)
+    alt no hint (every visitor)
+        H-->>H: show nothing, send nothing
+    else hint present
+        H->>G: GET summary with session cookie
+        alt session valid or renewed (refresh cookie)
+            G->>A: forward
+            A->>R: this morning's run (AWS costs)
+            A-->>H: AWS total, to-dos due, new messages
+            H-->>H: show the Today strip
+        else signed out
+            G-->>H: redirect to sign-in
+            H-->>H: drop the hint, show nothing
+        end
+    end
+</div></div>
+<div class="card"><ul><li>Under the menu on the home page only, one dark line: <b>AWS $X this month</b>, <b>N to-dos due</b>, <b>N new messages</b>, and <b>Open DailyNotes</b>.</li><li>The home page asks for it only when this browser opened DailyNotes in the last 30 days (a same-origin hint; it holds no secret).</li><li>The API sits behind the same sign-in gate as DailyNotes. Without a valid session the gate redirects and the strip shows nothing.</li><li>Visitors and clients never trigger the call, so nothing odd appears and no sign-in traffic is created for them.</li></ul></div>
+</div>
+
+<div class="section" id="remember"><div class="sh"><h2>Remember this device</h2></div>
+<div class="diagram"><h4>Renewing a session without asking again</h4><div class="mermaid">
+sequenceDiagram
+    participant B as Browser
+    participant G as Sign-in gate (edge)
+    participant C as Cognito
+    B->>G: request with expired ID token + refresh cookie
+    G->>C: refresh token grant
+    C-->>G: new ID token (1 hour)
+    G-->>B: 307 to the same URL, new ID cookie
+    B->>G: repeat the request
+    G-->>B: page or API answer
+    Note over B,G: Sign-out revokes the refresh token, which lasts at most 30 days
+</div></div>
+<div class="card"><ul><li>Sign-in is Cognito with MFA. ID and access tokens last 1 hour; the refresh token lasts 30 days.</li><li>The edge gate keeps the refresh token in an HttpOnly, Secure cookie limited to the private paths. Scripts can't read it.</li><li>When the ID token expires the gate renews it and repeats the request (307 keeps the method and body).</li><li>Sign-out revokes the refresh token at Cognito and clears the cookies. A lost device stops working within 30 days at most, or at once after a password reset and sign-out.</li><li>Result: Fred signs in with MFA about once a month on each device.</li></ul></div>
+</div>
+
+<div class="section" id="messages"><div class="sh"><h2>Website messages</h2></div>
+<div class="diagram"><h4>A contact message becomes a note</h4><div class="mermaid">
+flowchart LR
+    F[Website contact form] --> L[Contact Lambda]
+    L --> E[Email to Fred, unchanged]
+    L -. best effort .-> BUS[daily-suite event bus]
+    BUS --> IN[DailyNotes inbox]
+    IN --> N["Note: Message from name&lt;br/&gt;label messages + reply to-do due today"]
+    N --> S[Messages section and Today strip]
+    classDef user fill:#ffffff,stroke:#0073cf,stroke-width:2px,color:#0c2340
+    classDef core fill:#0c2340,stroke:#e8a020,stroke-width:2px,color:#ffffff
+    classDef gov fill:#0f3460,stroke:#0073cf,stroke-width:1.5px,color:#ffffff
+    classDef svc fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+    classDef data fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ai fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ext fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+</div></div>
+<div class="card"><ul><li>The contact form still emails Fred first. Sending the suite event is best effort and never blocks or fails the form.</li><li>The bus accepts only the contact form's role, one event type (<code>contact.message.received</code>) and one source.</li><li>DailyNotes creates one note per message (the event ID is remembered, so retries act once) with a to-do <i>Reply to name</i> due today.</li><li>The Messages section shows each message with <b>Reply by email</b> and <b>Mark replied</b> (ticks the to-do).</li><li>Turned on and off by the setting <code>/daily/suite/integrations/IU-60/enabled</code>; no code change.</li></ul></div>
+</div>
+
+<div class="section" id="iphone"><div class="sh"><h2>On the iPhone</h2></div>
+<div class="card"><ol><li>Open Safari on the iPhone and go to ffjconsultingllc.com/docs2/dailynotes/.</li><li>Sign in once with the authenticator code.</li><li>Tap Share, then <b>Add to Home Screen</b>, then Add.</li><li>The icon opens DailyNotes signed in for 30 days; after that it asks for the code once more.</li></ol></div>
+</div>
+
+<div class="section" id="tests"><div class="sh"><h2>Tests</h2></div>
+<div class="card flush"><table>
+<tr><th>What</th><th>How</th><th>Status</th></tr>
+<tr><td><b>Gate refresh, renewal, revoke and cookie paths</b></td><td>27 unit tests on the edge function</td><td>Built and tested</td></tr>
+<tr><td><b>Contact form sends the event; email still sent when the bus fails</b></td><td>10 unit tests</td><td>Built and tested</td></tr>
+<tr><td><b>Summary API, contact note created once, message count</b></td><td>19 unit tests plus live tests</td><td>Built and tested</td></tr>
+<tr><td><b>End to end: a form message became one note with a reply to-do</b></td><td>Live smoke test, Dec 28, 2026</td><td>Built and tested</td></tr>
+<tr><td><b>Signed-out visitor sees no strip; API answers signed-out callers with a redirect</b></td><td>Checked on the live site</td><td>Built and tested</td></tr>
+<tr><td><b>Signed in on Mac and iPhone, still signed in after an hour</b></td><td>Fred checks (MFA)</td><td>To check</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="cost"><div class="sh"><h2>Cost</h2></div>
+<div class="card"><ul><li>Nothing new runs while idle: one extra Lambda call per page view of the home page by Fred, one event per contact message.</li><li>Expected cost: well under one cent a month.</li></ul></div>
+</div>
+
+</main></div>
+<script src="cards.js"></script>
+</body></html>

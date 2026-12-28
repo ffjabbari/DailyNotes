@@ -1,0 +1,235 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+// DailyNotes version 1a (Docs/007). The page and its API live under /docs2/dailynotes/, behind the website's sign-in with MFA.
+const API = '/docs2/dailynotes/api'
+const COLORS = ['default', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'gray']
+
+async function call(method, path, body) {
+  let r
+  try {
+    r = await fetch(API + path, { method, credentials: 'same-origin', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
+  } catch {
+    throw new Error('signin')  // the sign-in gate redirected (session expired)
+  }
+  if (r.redirected || r.status === 401) throw new Error('signin')
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(data.error || `error ${r.status}`)
+  return data
+}
+
+function say(text) {
+  try { window.speechSynthesis.cancel(); window.speechSynthesis.speak(new SpeechSynthesisUtterance(text)) } catch { /* no speech in this browser */ }
+}
+
+function useVoice(onText) {
+  const [listening, setListening] = useState(false)
+  const rec = useRef(null)
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+  const start = () => {
+    if (!Recognition) { alert('This browser has no speech recognition. Use Chrome or Safari.'); return }
+    const r = new Recognition()
+    r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 1
+    r.onresult = (e) => onText(e.results[0][0].transcript)
+    r.onend = () => setListening(false)
+    r.onerror = () => setListening(false)
+    rec.current = r; setListening(true); r.start()
+  }
+  const stop = () => { rec.current?.stop(); setListening(false) }
+  return { listening, start, stop, supported: !!Recognition }
+}
+
+function Capture({ onSaved, setError }) {
+  const [text, setText] = useState('')
+  const [reply, setReply] = useState('')
+  const [busy, setBusy] = useState(false)
+  const send = useCallback(async (t, voice) => {
+    if (!t.trim()) return
+    setBusy(true); setReply('')
+    try {
+      const r = await call('POST', '/capture', { text: t, voice })
+      setReply(r.reply); if (voice) say(r.reply); setText(''); onSaved()
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }, [onSaved, setError])
+  const voice = useVoice((t) => { setText(t); send(t, true) })
+  return (
+    <section className="panel capture">
+      <h2>Capture</h2>
+      <div className="row">
+        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send(text, false)}
+          placeholder="Say or type a thought: call the bank about the form by Friday" aria-label="Capture a thought" />
+        <button className="mic" onClick={voice.listening ? voice.stop : voice.start} aria-label="Speak" title={voice.supported ? 'Speak' : 'No speech recognition here'}>
+          {voice.listening ? '■' : '🎙'}
+        </button>
+        <button onClick={() => send(text, false)} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+      </div>
+      {reply && <p className="reply">{reply}</p>}
+    </section>
+  )
+}
+
+function Ask({ setError, onOpen }) {
+  const [q, setQ] = useState('')
+  const [a, setA] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const voice = useVoice((t) => { setQ(t); go(t, true) })
+  async function go(question, spoken) {
+    if (!question.trim()) return
+    setBusy(true); setA(null)
+    try { const r = await call('POST', '/ask', { question }); setA(r); if (spoken) say(r.answer.replace(/\[n\d+\]/g, '')) } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <section className="panel">
+      <h2>Ask your notes</h2>
+      <div className="row">
+        <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go(q, false)} placeholder="What did I decide about the Moodle server?" aria-label="Ask" />
+        <button className="mic" onClick={voice.listening ? voice.stop : voice.start} aria-label="Ask by voice">{voice.listening ? '■' : '🎙'}</button>
+        <button onClick={() => go(q, false)} disabled={busy}>{busy ? 'Thinking…' : 'Ask'}</button>
+      </div>
+      {a && <div className="answer"><p>{a.answer}</p>
+        {a.sources.length > 0 && <p className="sources">From: {a.sources.map((s) => <button key={s.id} className="link" onClick={() => onOpen(s.id)}>[{s.marker}] {s.title || 'note'}</button>)}</p>}
+      </div>}
+    </section>
+  )
+}
+
+function Today({ todos, onToggle }) {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })
+  return (
+    <section className="panel">
+      <h2>Today</h2>
+      {todos.length === 0 ? <p className="muted">Nothing due in the next 7 days.</p> : (
+        <ul className="todos">{todos.map((t) => (
+          <li key={`${t.note_id}-${t.index}`} className={t.due < today ? 'overdue' : t.due === today ? 'due' : ''}>
+            <input type="checkbox" checked={!!t.done} onChange={() => onToggle(t.note_id, t.index)} aria-label={`Done: ${t.text}`} />
+            <span className="txt">{t.text}</span><span className="when">{t.due < today ? 'overdue · ' : ''}{t.due}</span>
+          </li>))}</ul>)}
+    </section>
+  )
+}
+
+function Editor({ note, onSave, onCancel }) {
+  const [d, setD] = useState(() => ({ title: '', body: '', items: [], labels: [], color: 'default', ...(note || {}) }))
+  const [labels, setLabels] = useState((note?.labels || []).join(', '))
+  const set = (k, v) => setD((x) => ({ ...x, [k]: v }))
+  const setItem = (i, k, v) => set('items', d.items.map((it, j) => (j === i ? { ...it, [k]: v } : it)))
+  return (
+    <div className={`note editing c-${d.color}`}>
+      <input className="title" value={d.title} onChange={(e) => set('title', e.target.value)} placeholder="Title" />
+      <textarea value={d.body} onChange={(e) => set('body', e.target.value)} placeholder="Note" rows={4} />
+      {d.items.map((it, i) => (
+        <div className="item" key={i}>
+          <input type="checkbox" checked={!!it.done} onChange={(e) => setItem(i, 'done', e.target.checked)} />
+          <input value={it.text} onChange={(e) => setItem(i, 'text', e.target.value)} placeholder="To-do" />
+          <input type="date" value={it.due || ''} onChange={(e) => setItem(i, 'due', e.target.value || null)} />
+          <button className="link" onClick={() => set('items', d.items.filter((_, j) => j !== i))} aria-label="Remove item">✕</button>
+        </div>))}
+      <button className="link" onClick={() => set('items', [...d.items, { text: '', done: false, due: null }])}>+ checklist item</button>
+      <div className="row small">
+        <input value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="labels, comma separated" />
+        <select value={d.color} onChange={(e) => set('color', e.target.value)}>{COLORS.map((c) => <option key={c}>{c}</option>)}</select>
+      </div>
+      <div className="row small">
+        <button onClick={() => onSave({ ...d, items: d.items.filter((i) => i.text.trim()), labels: labels.split(',').map((x) => x.trim()).filter(Boolean) })}>Save</button>
+        <button className="ghost" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  )
+}
+
+function Note({ n, onEdit, onToggle, onPin, onArchive, onDelete, highlight }) {
+  return (
+    <div id={`note-${n.id}`} className={`note c-${n.color} ${highlight ? 'hl' : ''}`}>
+      <div className="head"><b>{n.title || '(untitled)'}</b>{n.pinned && <span title="Pinned">📌</span>}</div>
+      {n.body && <p className="body">{n.body}</p>}
+      {n.items?.length > 0 && <ul className="items">{n.items.map((it, i) => (
+        <li key={i}><input type="checkbox" checked={!!it.done} onChange={() => onToggle(n.id, i)} /><span className={it.done ? 'done' : ''}>{it.text}</span>
+          {it.due && <span className="when">{it.due}</span>}</li>))}</ul>}
+      <div className="foot">
+        <span className="labels">{n.labels.map((l) => <span key={l} className="label">{l}</span>)}{n.source !== 'typed' && <span className="label src">{n.source}</span>}</span>
+        <span className="actions">
+          <button className="link" onClick={() => onEdit(n)}>Edit</button>
+          <button className="link" onClick={() => onPin(n)}>{n.pinned ? 'Unpin' : 'Pin'}</button>
+          <button className="link" onClick={() => onArchive(n)}>{n.archived ? 'Unarchive' : 'Archive'}</button>
+          <button className="link" onClick={() => onDelete(n)}>Delete</button>
+        </span>
+      </div>
+    </div>
+  )
+}
+
+export default function App() {
+  const [notes, setNotes] = useState([])
+  const [todos, setTodos] = useState([])
+  const [label, setLabel] = useState('')
+  const [q, setQ] = useState('')
+  const [results, setResults] = useState(null)
+  const [editing, setEditing] = useState(null)  // null, 'new', or a note
+  const [error, setError] = useState('')
+  const [highlight, setHighlight] = useState('')
+  const [loaded, setLoaded] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const [n, t] = await Promise.all([call('GET', '/notes' + (label ? `?label=${encodeURIComponent(label)}` : '')), call('GET', '/todos?days=7')])
+      setNotes(n); setTodos(t); setError('')
+    } catch (e) { setError(e.message) } finally { setLoaded(true) }
+  }, [label])
+  useEffect(() => { load() }, [load])
+
+  const act = (fn) => async (...a) => { try { await fn(...a); await load(); if (q) search(q) } catch (e) { setError(e.message) } }
+  const toggle = act((id, i) => call('POST', `/notes/${id}/items/${i}/toggle`))
+  const pin = act((n) => call('PUT', `/notes/${n.id}`, { pinned: !n.pinned }))
+  const archive = act((n) => call('PUT', `/notes/${n.id}`, { archived: !n.archived }))
+  const remove = act((n) => (confirm('Delete this note? It can be recovered for 30 days.') ? call('DELETE', `/notes/${n.id}`) : null))
+  const save = act(async (d) => { if (d.id) await call('PUT', `/notes/${d.id}`, d); else await call('POST', '/notes', d); setEditing(null) })
+  async function search(text) {
+    setQ(text)
+    if (!text.trim()) { setResults(null); return }
+    try { setResults(await call('GET', `/search?q=${encodeURIComponent(text)}`)) } catch (e) { setError(e.message) }
+  }
+  async function exportAll() {
+    try {
+      const data = await call('GET', '/export')
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }))
+      a.download = `dailynotes-${new Date().toISOString().slice(0, 10)}.json`; a.click()
+    } catch (e) { setError(e.message) }
+  }
+  function open(id) {
+    setQ(''); setResults(null); setLabel(''); setHighlight(id)
+    setTimeout(() => document.getElementById(`note-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300)
+  }
+
+  const shown = results || notes
+  const allLabels = [...new Set(notes.flatMap((n) => n.labels))].sort()
+
+  return (
+    <>
+      <nav className="topnav"><a href="/">← FFJ Consulting</a><span className="title">DailyNotes</span><a href="/docs2/dailytasks/">Daily Tasks</a></nav>
+      <main className="wrap">
+        {error === 'signin' ? <div className="error">Your sign-in has expired. <a href="/docs2/dailynotes/">Sign in again</a>.</div>
+          : error && <div className="error">{error} <button className="link" onClick={() => setError('')}>dismiss</button></div>}
+        <div className="top">
+          <Capture onSaved={load} setError={setError} />
+          <Today todos={todos} onToggle={toggle} />
+        </div>
+        <Ask setError={setError} onOpen={open} />
+        <section className="panel">
+          <div className="bar">
+            <h2>Notes</h2>
+            <input className="search" value={q} onChange={(e) => search(e.target.value)} placeholder="Search notes" aria-label="Search" />
+            <select value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Label"><option value="">All labels</option>{allLabels.map((l) => <option key={l}>{l}</option>)}</select>
+            <button onClick={() => setEditing('new')}>New note</button>
+            <button className="ghost" onClick={exportAll}>Export</button>
+          </div>
+          {editing === 'new' && <Editor onSave={save} onCancel={() => setEditing(null)} />}
+          {loaded && shown.length === 0 && !editing && <p className="muted">{results ? 'No notes match.' : 'No notes yet. Capture one above.'}</p>}
+          <div className="grid">{shown.map((n) => (editing && editing !== 'new' && editing.id === n.id
+            ? <Editor key={n.id} note={n} onSave={save} onCancel={() => setEditing(null)} />
+            : <Note key={n.id} n={n} highlight={highlight === n.id} onEdit={setEditing} onToggle={toggle} onPin={pin} onArchive={archive} onDelete={remove} />))}</div>
+        </section>
+        <footer>DailyNotes · part of the Daily suite · voice is recognized in your browser; no audio is kept</footer>
+      </main>
+    </>
+  )
+}

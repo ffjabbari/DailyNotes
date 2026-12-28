@@ -1,0 +1,255 @@
+# DailyNotes version 1a (work2): the notes table, the API Lambda (reached only through CloudFront behind the website sign-in), the
+# outbox (table changes to suite events), the inbox (suite events to to-dos), the morning digest (a dailytask/1 task), and settings.
+# Design: Docs/007-requirements.html and Docs/008-data-model.html. Nothing here bills while idle.
+
+terraform {
+  required_version = ">= 1.6"
+  required_providers {
+    aws     = { source = "hashicorp/aws", version = "~> 5.0" }
+    archive = { source = "hashicorp/archive", version = "~> 2.4" }
+    random  = { source = "hashicorp/random", version = "~> 3.6" }
+  }
+  backend "s3" {}
+}
+
+provider "aws" {
+  region  = "us-east-1"
+  profile = var.aws_profile
+  default_tags {
+    tags = {
+      "costaware:system" = "dailynotes"
+      "managed-by"       = "terraform"
+      "repo"             = "DailyNotes"
+    }
+  }
+}
+
+data "aws_caller_identity" "me" {}
+data "aws_cloudwatch_event_bus" "suite" { name = var.suite_bus_name }
+
+locals {
+  account = data.aws_caller_identity.me.account_id
+  models = [
+    "arn:aws:bedrock:*::foundation-model/amazon.nova-lite-v1:0",
+    "arn:aws:bedrock:us-east-1:${local.account}:inference-profile/us.amazon.nova-lite-v1:0",
+    "arn:aws:bedrock:*::foundation-model/amazon.titan-embed-text-v2:0",
+  ]
+  lambdas = {
+    api    = { handler = "dailynotes.handlers.api_handler", timeout = 30, memory = 512 }
+    outbox = { handler = "dailynotes.handlers.outbox_handler", timeout = 30, memory = 256 }
+    inbox  = { handler = "dailynotes.handlers.inbox_handler", timeout = 30, memory = 256 }
+    digest = { handler = "dailynotes.handlers.digest_handler", timeout = 30, memory = 256 }
+  }
+}
+
+# ---------- Data ----------
+
+resource "aws_dynamodb_table" "notes" {
+  name             = "dailynotes"
+  billing_mode     = "PAY_PER_REQUEST"
+  hash_key         = "PK"
+  range_key        = "SK"
+  stream_enabled   = true
+  stream_view_type = "NEW_AND_OLD_IMAGES"
+  attribute {
+    name = "PK"
+    type = "S"
+  }
+  attribute {
+    name = "SK"
+    type = "S"
+  }
+  attribute {
+    name = "gsi1pk"
+    type = "S"
+  }
+  attribute {
+    name = "gsi1sk"
+    type = "S"
+  }
+  global_secondary_index {
+    name            = "GSI1"
+    hash_key        = "gsi1pk"
+    range_key       = "gsi1sk"
+    projection_type = "KEYS_ONLY"
+  }
+  ttl {
+    attribute_name = "ttl"
+    enabled        = true
+  }
+  point_in_time_recovery { enabled = true }
+  deletion_protection_enabled = true
+  tags                        = { "costaware:component" = "data" }
+}
+
+# ---------- Settings (Fred changes values in SSM; Terraform only creates them) ----------
+
+resource "aws_ssm_parameter" "setting" {
+  for_each = {
+    "features/capture/enabled" = "true"
+    "features/ask/enabled"     = "true"
+    "features/voice/engine"    = "browser"
+    "agent/model"              = "us.amazon.nova-lite-v1:0"
+    "agent/embed-model"        = "amazon.titan-embed-text-v2:0"
+    "retention/deleted-days"   = "30"
+  }
+  name  = "/daily/dailynotes/${each.key}"
+  type  = "String"
+  value = each.value
+  lifecycle { ignore_changes = [value] }
+  tags = { "costaware:component" = "settings" }
+}
+
+resource "aws_ssm_parameter" "iu40" {
+  name  = "/daily/suite/integrations/IU-40/enabled"
+  type  = "String"
+  value = "true"
+  lifecycle { ignore_changes = [value] }
+  tags = { "costaware:component" = "settings" }
+}
+
+# ---------- Code ----------
+
+data "archive_file" "code" {
+  type        = "zip"
+  source_dir  = "${path.module}/../../src"
+  output_path = "${path.module}/build/dailynotes.zip"
+  excludes = ["dailynotes.egg-info/PKG-INFO", "dailynotes.egg-info/SOURCES.txt", "dailynotes.egg-info/dependency_links.txt",
+    "dailynotes.egg-info/requires.txt", "dailynotes.egg-info/top_level.txt", "dailynotes/__pycache__/__init__.cpython-312.pyc",
+    "dailynotes/__pycache__/agent.cpython-312.pyc", "dailynotes/__pycache__/aws.cpython-312.pyc", "dailynotes/__pycache__/handlers.cpython-312.pyc",
+  "dailynotes/__pycache__/store.cpython-312.pyc"]
+}
+
+resource "random_password" "origin" {
+  length  = 40
+  special = false
+}
+
+resource "aws_iam_role" "fn" {
+  for_each = local.lambdas
+  name     = "dailynotes-${each.key}"
+  assume_role_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "lambda.amazonaws.com" }, Action = "sts:AssumeRole" }]
+  })
+  tags = { "costaware:component" = each.key }
+}
+
+resource "aws_cloudwatch_log_group" "fn" {
+  for_each          = local.lambdas
+  name              = "/aws/lambda/dailynotes-${each.key}"
+  retention_in_days = 14
+  tags              = { "costaware:component" = each.key }
+}
+
+locals {
+  logs = { for k, _ in local.lambdas : k => { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.fn[k].arn}:*" } }
+  policies = {
+    api = [
+      { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"], Resource = aws_dynamodb_table.notes.arn },
+      { Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = local.models },
+      { Effect = "Allow", Action = ["ssm:GetParametersByPath"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/dailynotes*" },
+    ]
+    outbox = [
+      { Effect = "Allow", Action = ["dynamodb:GetRecords", "dynamodb:GetShardIterator", "dynamodb:DescribeStream", "dynamodb:ListStreams"], Resource = "${aws_dynamodb_table.notes.arn}/stream/*" },
+      { Effect = "Allow", Action = ["events:PutEvents"], Resource = data.aws_cloudwatch_event_bus.suite.arn },
+    ]
+    inbox = [
+      { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"], Resource = aws_dynamodb_table.notes.arn },
+      { Effect = "Allow", Action = ["ssm:GetParametersByPath"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/suite/integrations*" },
+    ]
+    digest = [
+      { Effect = "Allow", Action = ["dynamodb:Query"], Resource = aws_dynamodb_table.notes.arn },
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "fn" {
+  for_each = local.lambdas
+  name     = "dailynotes-${each.key}"
+  role     = aws_iam_role.fn[each.key].id
+  policy   = jsonencode({ Version = "2012-10-17", Statement = concat(local.policies[each.key], [local.logs[each.key]]) })
+}
+
+resource "aws_lambda_function" "fn" {
+  for_each         = local.lambdas
+  function_name    = "dailynotes-${each.key}"
+  role             = aws_iam_role.fn[each.key].arn
+  runtime          = "python3.12"
+  architectures    = ["arm64"]
+  handler          = each.value.handler
+  filename         = data.archive_file.code.output_path
+  source_code_hash = data.archive_file.code.output_base64sha256
+  timeout          = each.value.timeout
+  memory_size      = each.value.memory
+  environment {
+    variables = merge(
+      { TABLE_NAME = aws_dynamodb_table.notes.name, BUS_NAME = var.suite_bus_name },
+      each.key == "api" ? { ORIGIN_SECRET = random_password.origin.result } : {}
+    )
+  }
+  depends_on = [aws_cloudwatch_log_group.fn]
+  tags       = merge({ "costaware:component" = each.key }, each.key == "digest" ? module.dailytask.lambda_tags["digest"] : {})
+}
+
+# ---------- API: a function URL that only answers CloudFront (it checks the origin secret header) ----------
+
+resource "aws_lambda_function_url" "api" {
+  function_name      = aws_lambda_function.fn["api"].function_name
+  authorization_type = "NONE"
+}
+
+# ---------- Events out: the table's change stream to the outbox ----------
+
+resource "aws_lambda_event_source_mapping" "outbox" {
+  event_source_arn                   = aws_dynamodb_table.notes.stream_arn
+  function_name                      = aws_lambda_function.fn["outbox"].arn
+  starting_position                  = "LATEST"
+  batch_size                         = 25
+  maximum_batching_window_in_seconds = 1
+  maximum_retry_attempts             = 3
+  filter_criteria {
+    filter { pattern = jsonencode({ dynamodb = { Keys = { SK = { S = [{ prefix = "NOTE#" }] } } } }) }
+  }
+}
+
+# ---------- Events in: daily-task warnings become to-dos (IU-40) ----------
+
+resource "aws_cloudwatch_event_rule" "inbox" {
+  name           = "dailynotes-inbox"
+  event_bus_name = var.suite_bus_name
+  event_pattern  = jsonencode({ "detail-type" = ["dailytask.task.warn"] })
+  tags           = { "costaware:component" = "inbox" }
+}
+
+resource "aws_cloudwatch_event_target" "inbox" {
+  rule           = aws_cloudwatch_event_rule.inbox.name
+  event_bus_name = var.suite_bus_name
+  arn            = aws_lambda_function.fn["inbox"].arn
+}
+
+resource "aws_lambda_permission" "inbox" {
+  statement_id  = "suite-bus"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.fn["inbox"].function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.inbox.arn
+}
+
+# ---------- DailyTaskable: the morning digest on the Daily Tasks dashboard ----------
+
+module "dailytask" {
+  source          = "../modules/dailytaskable" # copy of the DailyTasks dailytaskable module, v1.0.1
+  app             = "dailynotes"
+  repo            = "DailyNotes"
+  registry_bucket = var.registry_bucket
+  tasks = {
+    "digest" = {
+      title       = "Today's to-dos"
+      lambda_name = "dailynotes-digest"
+      when        = { on = ["mac-login", "daily"] }
+      timeout     = 30
+      keep_days   = 90
+    }
+  }
+}

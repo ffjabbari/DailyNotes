@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>008 · Data model</title>
+<link rel="stylesheet" href="cards.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+</head><body>
+<nav class="topnav"><a class="back" href="index.html">← All cards</a><span class="title">008 · Data model</span></nav>
+<div class="hero"><div class="label">Card 008 · Design · Dec 27, 2026</div><h1>DailyNotes: data model</h1>
+<p>What DailyNotes stores, how it is keyed, how its events go out and come in, and how notes are exported and deleted.</p></div>
+<div class="layout"><aside class="toc"><h4>On this page</h4>
+<a href="#choice">Where it lives</a><a href="#er">Entities</a><a href="#keys">Keys</a><a href="#access">Access patterns</a><a href="#events">Events out and in</a><a href="#delete">Delete and export</a></aside>
+<main class="main">
+<div class="section" id="choice"><div class="sh"><h2>Where it lives</h2></div>
+<div class="card"><ul><li>DynamoDB on demand, one table for notes and everything attached to them: nothing to pay while idle, millisecond reads, the same choice as Education and DailyTasks.</li><li>Each note carries a 512-number embedding for search and questions; at version 1's size the Lambda compares them directly, so no vector store is needed yet.</li><li>Events leave through the table's change stream, so a note is never saved without its event, or the event sent without the note (the outbox pattern).</li></ul></div>
+</div>
+
+<div class="section" id="er"><div class="sh"><h2>Entities</h2></div>
+<div class="diagram"><h4>What is stored and how it relates</h4><div class="mermaid">
+%%{init: {'themeVariables': {'primaryColor':'#e8eef7','mainBkg':'#e8eef7','nodeBorder':'#0c2340','primaryTextColor':'#0c2340','lineColor':'#475569'}}}%%
+erDiagram
+    USER ||--o{ NOTE : "owns"
+    NOTE ||--o{ CHECKITEM : "has"
+    NOTE }o--o{ LABEL : "tagged"
+    NOTE ||--o{ LINK : "links to"
+    CHECKITEM ||--o| LINK : "came from"
+    USER ||--o{ INBOX_EVENT : "received"
+</div></div>
+<div class="card flush"><table>
+<tr><th>Entity</th><th>What it holds</th></tr>
+<tr><td><b>NOTE</b></td><td>Title, body (Markdown), type (note or checklist), color, pinned, archived, deleted-at, labels, source, embedding, created, updated, version</td></tr>
+<tr><td><b>CHECKITEM</b></td><td>Text, done, owner, due date, order, source (typed, voice, meeting, document, task), link back to the source item; stored inside its note</td></tr>
+<tr><td><b>LABEL</b></td><td>A name on a note (version 1 keeps labels on the note itself)</td></tr>
+<tr><td><b>LINK</b></td><td>From a note or item to another Daily item (dailytasks:task:..., dailycalendar:event:...) or an outside one (keep:...)</td></tr>
+<tr><td><b>INBOX_EVENT</b></td><td>The ID of each event received, so each acts once (kept 7 days)</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="keys"><div class="sh"><h2>Keys</h2></div>
+<p style="margin-bottom:10px">One DynamoDB table, <code>dailynotes</code>, on demand, with point-in-time recovery. Fred is the only user in version 1; the user is still in every key.</p>
+<div class="card flush"><table>
+<tr><th>Item</th><th>PK</th><th>SK</th><th>Index or note</th></tr>
+<tr><td><b>Note</b></td><td>USER#fred</td><td>NOTE#&lt;note id&gt;</td><td>GSI1: USER#fred / UPD#&lt;time&gt; (recent first)</td></tr>
+<tr><td><b>Open to-do</b></td><td>the note, plus TODO#fred</td><td>DUE#&lt;date&gt;#&lt;note id&gt;#&lt;item&gt;</td><td>GSI2 on todo_pk / todo_sk: open to-dos by due date</td></tr>
+<tr><td><b>Received event</b></td><td>INBOX#&lt;event id&gt;</td><td>META</td><td>Conditional write: a second delivery finds it and stops; TTL 7 days</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="access"><div class="sh"><h2>Access patterns</h2></div>
+<div class="card flush"><table>
+<tr><th>Use</th><th>Needs</th><th>How</th></tr>
+<tr><td><b>Open the app</b></td><td>Recent notes</td><td>GSI1 query, newest first</td></tr>
+<tr><td><b>Today's list (UC-N15)</b></td><td>Open to-dos due today or before</td><td>GSI2 query up to today</td></tr>
+<tr><td><b>A label (UC-N07)</b></td><td>Notes with that label</td><td>Recent notes filtered by label (version 1 size)</td></tr>
+<tr><td><b>Search (UC-N10)</b></td><td>Words or meaning</td><td>Embedding of the query compared with every note's, plus exact word matches</td></tr>
+<tr><td><b>Ask your notes (UC-N11)</b></td><td>Passages with note IDs</td><td>The 8 closest notes, then the model answers only from them with [n] citations</td></tr>
+<tr><td><b>Morning digest (FR-N07)</b></td><td>Due today, overdue, new since yesterday</td><td>GSI2 query, plus notes created since yesterday with a source other than typed</td></tr>
+<tr><td><b>Export (UC-N21)</b></td><td>Everything</td><td>Query USER#fred</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="events"><div class="sh"><h2>Events out and in</h2></div>
+<div class="diagram"><h4>A change leaves with its event; an incoming event acts once</h4><div class="mermaid">
+flowchart LR
+    A["Notes API and agent&lt;br/&gt;save a change"]:::core --> T[("DynamoDB table&lt;br/&gt;dailynotes")]:::data
+    T -- "change stream" --> PIPE["EventBridge Pipe&lt;br/&gt;notes only, no bodies"]:::svc
+    PIPE --> BUS["daily-suite bus"]:::svc
+    BUS --> OTHER["Other Daily apps&lt;br/&gt;as they are built"]:::ext
+    RUN["DailyTask runner"]:::ext -- "dailytask.task.warn" --> BUS
+    BUS -- "rule: to-dos for Notes" --> IN["Inbox Lambda"]:::core
+    IN --> CHK{"Seen this&lt;br/&gt;event id?"}:::gov
+    CHK -- "no" --> T
+    CHK -- "yes" --> STOP["Stop"]:::svc
+    classDef user fill:#ffffff,stroke:#0073cf,stroke-width:2px,color:#0c2340
+    classDef core fill:#0c2340,stroke:#e8a020,stroke-width:2px,color:#ffffff
+    classDef gov fill:#0f3460,stroke:#0073cf,stroke-width:1.5px,color:#ffffff
+    classDef svc fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+    classDef data fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ai fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ext fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+</div></div>
+<div class="card flush"><table>
+<tr><th>Event out</th><th>When</th><th>Carries</th><th>Used by</th></tr>
+<tr><td><b>note.created / note.updated / note.deleted</b></td><td>Every change</td><td>Note id, type, labels, title (no body)</td><td>Suite search, DailyDocuments (when built)</td></tr>
+<tr><td><b>note.todo.created / note.todo.completed</b></td><td>A checklist item with a due date is added, or checked off</td><td>Note id, item, due date, source link</td><td>DailyCalendar (IU-01), DailyMeetings (IU-05), when built</td></tr>
+</table></div>
+<div class="card flush"><table>
+<tr><th>Event in</th><th>From</th><th>Creates</th></tr>
+<tr><td><b>dailytask.task.warn</b></td><td>DailyTasks runner</td><td>A to-do "Look at: &lt;task title&gt;" due today, linked to the task (IU-40)</td></tr>
+<tr><td><b>meeting.action.assigned</b></td><td>DailyMeetings (when built)</td><td>A to-do with owner and due date (IU-31)</td></tr>
+<tr><td><b>document.comment.assigned</b></td><td>DailyDocuments (when built)</td><td>A review to-do (IU-10)</td></tr>
+</table></div>
+<div class="note">Events carry IDs, titles and links, never a note's full text.</div>
+</div>
+
+<div class="section" id="delete"><div class="sh"><h2>Delete and export</h2></div>
+<div class="card"><ul><li>Deleting a note sets deleted-at; it is hidden at once and removed for good after 30 days (a setting).</li><li>Export: one JSON file with every note (1a); Markdown files, one per note, in 1b.</li><li>Other apps keep only links, which then show "note deleted".</li></ul></div>
+</div>
+
+</main></div>
+<script src="cards.js"></script>
+</body></html>

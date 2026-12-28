@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>007 · Requirements</title>
+<link rel="stylesheet" href="cards.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+</head><body>
+<nav class="topnav"><a class="back" href="index.html">← All cards</a><span class="title">007 · Requirements</span></nav>
+<div class="hero"><div class="label">Card 007 · Design · Dec 27, 2026</div><h1>DailyNotes: requirements</h1>
+<p>What DailyNotes version 1 must do, how well, how it is configured, and how we know it is done. Each requirement traces to a use case (card 002) or an integration event (card 004).</p></div>
+<div class="layout"><aside class="toc"><h4>On this page</h4>
+<a href="#how">How to read this</a><a href="#fr">Functional requirements</a><a href="#nfr">Quality targets</a><a href="#build">Version 1 build choices</a><a href="#settings">Settings</a><a href="#accept">Done means</a></aside>
+<main class="main">
+<div class="section" id="how"><div class="sh"><h2>How to read this</h2></div>
+<div class="card"><ul><li>Version 1 is the Keep rows of card 002 plus the P1 integration events of card 004, built in two steps: 1a now, 1b next.</li><li>Must: version 1 fails without it. Later: designed now, built after version 1.</li><li>Every Must gets an automated test against real AWS, with made-up notes, before Fred uses his own.</li><li>DailyNotes' morning digest is a tile on the Daily Tasks dashboard, next to the AWS costs tile, through the dailytask/1 standard.</li></ul></div>
+</div>
+
+<div class="section" id="fr"><div class="sh"><h2>Functional requirements</h2></div>
+<div class="card flush"><table>
+<tr><th>ID</th><th>Requirement</th><th>Traces to</th><th>Priority</th></tr>
+<tr><td><b style="white-space:nowrap">FR-N01</b></td><td>Create, edit, delete, pin, archive and color text notes and checklists</td><td>UC-N01, UC-N02, UC-N07</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N02</b></td><td>Labels: add, remove; filter by label</td><td>UC-N07</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N03</b></td><td>Capture by voice or text: the agent files it as note, to-do or reminder, with a due date and labels, and says what it did</td><td>UC-N03</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N04</b></td><td>Checklist items can have an owner, a due date and a source (typed, voice, meeting, document, task)</td><td>UC-N15</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N05</b></td><td>Search by words and label, with results in under 2 seconds</td><td>UC-N10</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N06</b></td><td>Ask your notes: answers only from Fred's notes, each claim cited to a note; says so when the notes don't cover it</td><td>UC-N11</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N07</b></td><td>A daily task (dailytask/1) for the morning digest: due today, overdue, new from other apps, shown on the Daily Tasks dashboard</td><td>UC-N16, IU-08</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N08</b></td><td>Send an event for every change (note created, updated, deleted; to-do created and completed)</td><td>IU-01, IU-05, IU-07</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N09</b></td><td>Receive to-dos from other apps and create them once, with a link back (first: a daily task that warns, IU-40)</td><td>IU-10, IU-31, IU-40</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N10</b></td><td>Export everything as JSON (1a) and Markdown (1b)</td><td>UC-N21</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N11</b></td><td>Settings (SSM) for features, models and integration events, changed without a deploy</td><td>Card 003</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N12</b></td><td>The app's page on the website, behind the same Sign in as the Daily Tasks dashboard</td><td>Card 003</td><td style="white-space:nowrap"><span class="pill lean">Must · 1a</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N13</b></td><td>Import Google Keep from a Takeout export</td><td>UC-N20, IU-50</td><td style="white-space:nowrap"><span class="pill lean">Must · 1b</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N14</b></td><td>Time reminders with repeats, by Mac notification and iMessage</td><td>UC-N12</td><td style="white-space:nowrap"><span class="pill lean">Must · 1b</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N15</b></td><td>Auto-labels and links suggested by the agent</td><td>UC-N08</td><td style="white-space:nowrap"><span class="pill lean">Must · 1b</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N16</b></td><td>Find a meeting in a note and send it to DailyCalendar as a draft; send a note to DailyDocuments</td><td>IU-02, IU-03, IU-04</td><td style="white-space:nowrap"><span class="pill lean">Must · 1b</span></td></tr>
+<tr><td><b style="white-space:nowrap">FR-N17</b></td><td>Images in notes with their text searchable; merge duplicates; place and event reminders; sharing; Wrap OneNote</td><td>UC-N04, N09, N13, N14, N17</td><td style="white-space:nowrap"><span class="pill open">Later</span></td></tr>
+</table></div>
+</div>
+
+<div class="section" id="nfr"><div class="sh"><h2>Quality targets</h2></div>
+<div class="card flush"><table>
+<tr><th>ID</th><th>Quality</th><th>Target (to confirm when built)</th></tr>
+<tr><td><b>NFR-N01</b></td><td>Speed, text</td><td>A note saves in under 1 s (it is embedded for search as it saves); search answers in under 2 s; "ask your notes" answers in under 5 s</td></tr>
+<tr><td><b>NFR-N02</b></td><td>Speed, voice</td><td>From Fred stopping speaking to the agent saying what it saved: under 3 s</td></tr>
+<tr><td><b>NFR-N03</b></td><td>Cost</td><td>Under $1 a month at Fred's use (about 1,000 notes, 300 captures and 200 questions a month); nothing that bills while idle</td></tr>
+<tr><td><b>NFR-N04</b></td><td>Privacy</td><td>Only Fred can reach his notes (the website sign-in with MFA); voice is recognized in the browser and no audio is kept; notes never used to train models</td></tr>
+<tr><td><b>NFR-N05</b></td><td>Durability</td><td>Deleted notes recoverable for 30 days; point-in-time recovery on the table</td></tr>
+<tr><td><b>NFR-N06</b></td><td>Events</td><td>An event reaches the bus within a few seconds of a change; each received event acts once even if delivered twice; no echo loops</td></tr>
+<tr><td><b>NFR-N07</b></td><td>Phone</td><td>The page works in Safari on the iPhone</td></tr>
+<tr><td><b>NFR-N08</b></td><td>Leaving</td><td>Export of everything works at any time, in open formats</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="build"><div class="sh"><h2>Version 1 build choices</h2></div>
+<div class="card flush"><table>
+<tr><th>Part</th><th>Version 1</th><th>Switch later by a setting</th></tr>
+<tr><td><b>Voice</b></td><td>The browser's own speech recognition (free, Chrome and Safari); text goes to the agent</td><td>Amazon Transcribe, by a setting, if recognition isn't good enough</td></tr>
+<tr><td><b>Search vectors</b></td><td>Stored with each note in DynamoDB (Titan embeddings), compared in the Lambda</td><td>S3 Vectors, by a setting, past a few thousand notes</td></tr>
+<tr><td><b>Agent model</b></td><td>Amazon Nova Lite on Bedrock (no subscription step, cents a month)</td><td>Another approved model, by a setting</td></tr>
+<tr><td><b>Page and API</b></td><td>The page at /docs2/dailynotes/ and the API at /docs2/dailynotes/api/, both behind the existing sign-in</td><td>Unchanged later</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="settings"><div class="sh"><h2>Settings</h2></div>
+<div class="card"><b>DailyNotes settings (SSM Parameter Store, card 003)</b><pre class="code">/daily/dailynotes/features/voice/engine            browser    (browser; transcribe later)
+/daily/dailynotes/features/ask/enabled             true
+/daily/dailynotes/features/capture/enabled         true
+/daily/dailynotes/agent/model                      us.amazon.nova-lite-v1:0
+/daily/dailynotes/agent/embed-model                amazon.titan-embed-text-v2:0
+/daily/dailynotes/retention/deleted-days           30
+/daily/suite/integrations/IU-40/enabled            true       (a warning daily task becomes a to-do)</pre></div>
+</div>
+
+<div class="section" id="accept"><div class="sh"><h2>Done means</h2></div>
+<div class="card"><ol><li>Fred says "call the bank about the form by Friday" and sees a to-do due Friday, and the agent tells him what it saved.</li><li>"What did I decide about the Moodle server?" is answered from the notes with a citation; a question the notes don't cover says so.</li><li>A warning from a daily task appears once as a to-do, even when its event is delivered twice.</li><li>The DailyNotes digest tile appears on the Daily Tasks dashboard next to AWS costs.</li><li>Turning "ask" off in SSM takes effect within a minute, without a deploy.</li><li>Export returns every note; taking the compute down and back up keeps every note.</li></ol></div>
+</div>
+
+</main></div>
+<script src="cards.js"></script>
+</body></html>

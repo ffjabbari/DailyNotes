@@ -8,7 +8,7 @@
 <div class="hero"><div class="label">Card 003 · Design · Dec 27, 2026</div><h1>The Daily suite: one family of agentic apps</h1>
 <p>DailyTasks, DailyCalendar, DailyNotes, DailyDocuments and DailyMeetings are separate repos and separate apps, but one family: one sign-in, one event bus, agents that ask each other for help, and one morning view on the Daily Tasks tab.</p></div>
 <div class="layout"><aside class="toc"><h4>On this page</h4>
-<a href="#why">Why one suite</a><a href="#map">The suite</a><a href="#shared">Shared foundations</a><a href="#events">Events between apps</a><a href="#meeting">One meeting, across the suite</a><a href="#a2a">Agents talking to agents</a><a href="#owner">Who owns what</a><a href="#rules">Rules every Daily app follows</a><a href="#order">Build order</a><a href="#cost">Cost</a></aside>
+<a href="#why">Why one suite</a><a href="#map">The suite</a><a href="#shared">Shared foundations</a><a href="#events">Events between apps</a><a href="#meeting">One meeting, across the suite</a><a href="#a2a">Agents talking to agents</a><a href="#owner">Who owns what</a><a href="#rules">Rules every Daily app follows</a><a href="#config">Configured, not coded</a><a href="#order">Build order</a><a href="#cost">Cost</a></aside>
 <main class="main">
 <div class="section" id="why"><div class="sh"><h2>Why one suite</h2></div>
 <div class="card"><ul><li>Each app stands alone and can be built, tested and taken down on its own. Each repo name says what goes in it.</li><li>Together they cover what Google Calendar, Keep, Docs and Meet do, plus agents that act for Fred by voice or text.</li><li>The value is in the connections: a meeting booked in DailyCalendar gets a room in DailyMeetings, an agenda in DailyDocuments, and its action items in DailyNotes, without Fred copying anything.</li><li>Every app is DailyTaskable: its morning summary appears as a tile on the Daily Tasks tab (standard dailytask/1).</li></ul></div>
@@ -106,7 +106,44 @@ sequenceDiagram
 </div>
 
 <div class="section" id="rules"><div class="sh"><h2>Rules every Daily app follows</h2></div>
-<div class="card"><ol><li>One repo per app, named DailyXxx; the name says what goes in it.</li><li>Everything on AWS by Terraform, tagged costaware:system = the app; a protected data stack and compute stacks that can go down.</li><li>DailyTaskable from day one: at least one daily task, listed in the DailyTasks registry with the dailytaskable module.</li><li>One sign-in (the shared Cognito pool with MFA); no app has its own passwords.</li><li>Every action works by voice and by text, through the app's agent and its policy check.</li><li>Agents talk through A2A skills and the event bus, never through each other's data.</li><li>Things that reach other people need Fred's yes unless a rule he set allows it.</li><li>Private data stays private: no account IDs, emails or personal content in public repos or pages.</li><li>Real AWS in tests, made-up data until Fred chooses to use his own.</li></ol></div>
+<div class="card"><ol><li>Wrap first: use what Google and Microsoft already do, and replace a function only where we can do it better. Each feature's mode (Wrap, Own, Both or off) is a setting.</li><li>One repo per app, named DailyXxx; the name says what goes in it.</li><li>Everything on AWS by Terraform, tagged costaware:system = the app; a protected data stack and compute stacks that can go down.</li><li>DailyTaskable from day one: at least one daily task, listed in the DailyTasks registry with the dailytaskable module.</li><li>One sign-in (the shared Cognito pool with MFA); no app has its own passwords.</li><li>Every action works by voice and by text, through the app's agent and its policy check.</li><li>Agents talk through A2A skills and the event bus, never through each other's data.</li><li>Things that reach other people need Fred's yes unless a rule he set allows it.</li><li>Private data stays private: no account IDs, emails or personal content in public repos or pages.</li><li>Real AWS in tests, made-up data until Fred chooses to use his own.</li></ol></div>
+</div>
+
+<div class="section" id="config"><div class="sh"><h2>Configured, not coded</h2></div>
+<div class="card"><ul><li>Every Daily app reads its behavior from settings and data, not from code: which features are on, whether each is Wrap or Own, which provider it uses, which integration events are on, which models the agent uses.</li><li>Settings live in AWS SSM Parameter Store (standard parameters, free), one tree per app plus one for the suite.</li><li>A change is checked against a schema before it is saved, recorded with who and when, and can be undone (the LendingEngine pattern: validated settings with history and undo).</li><li>Apps read settings at the start of each request, cached for a minute, so a change takes effect without a deploy.</li><li>Data-driven parts: the integration catalog (card 004) generates the event bus rules; templates, label rules and automation rules are records, not code.</li></ul></div>
+<div class="diagram"><h4>Changing what an app does, without a deploy</h4><div class="mermaid">
+flowchart LR
+    F(("Fred&lt;br/&gt;a settings page,&lt;br/&gt;or by voice")):::user --> CHK{"Schema check&lt;br/&gt;allowed values,&lt;br/&gt;dependencies"}:::gov
+    CHK -- "ok" --> SSM[("SSM Parameter Store&lt;br/&gt;/daily/...")]:::data
+    CHK -- "refused" --> WHY["Explains why"]:::svc
+    SSM --> HIST[("History&lt;br/&gt;who, when, old value")]:::data
+    HIST -. "undo" .-> SSM
+    SSM --> APPS["Daily apps&lt;br/&gt;read at each request,&lt;br/&gt;cached a minute"]:::core
+    CAT[("Integration catalog&lt;br/&gt;card 004")]:::data --> RULES["Event bus rules&lt;br/&gt;generated, on or off&lt;br/&gt;per IU setting"]:::svc
+    SSM --> RULES
+    classDef user fill:#ffffff,stroke:#0073cf,stroke-width:2px,color:#0c2340
+    classDef core fill:#0c2340,stroke:#e8a020,stroke-width:2px,color:#ffffff
+    classDef gov fill:#0f3460,stroke:#0073cf,stroke-width:1.5px,color:#ffffff
+    classDef svc fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+    classDef data fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ai fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ext fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+</div></div>
+<div class="card"><b>Example settings (SSM Parameter Store)</b><pre class="code">/daily/suite/integrations/IU-20/enabled            true
+/daily/suite/integrations/IU-30/enabled            true
+/daily/suite/confirm-before-sending                true
+/daily/dailycalendar/providers                     google            (later: google,microsoft,apple)
+/daily/dailycalendar/features/events/mode          wrap              (wrap, own, off)
+/daily/dailycalendar/features/briefing/mode        own
+/daily/dailycalendar/features/briefing/minutes     10
+/daily/dailydocuments/providers                    google
+/daily/dailydocuments/features/editor/mode         wrap              (own: our editor, later)
+/daily/dailydocuments/features/agent-edits/as      comment           (comment, copy, suggestion when own)
+/daily/dailynotes/features/notes/mode              own               (wrap: OneNote, later)
+/daily/dailymeetings/features/calls/mode           wrap              (own: Chime SDK rooms, later)
+/daily/dailymeetings/features/transcripts/source   upload            (upload, gemini-notes, own-rooms)
+/daily/&lt;app&gt;/agent/models/&lt;step&gt;                   a Bedrock model on the approved list
+/daily/&lt;app&gt;/voice/enabled                         true</pre></div>
 </div>
 
 <div class="section" id="order"><div class="sh"><h2>Build order</h2></div>

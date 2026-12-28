@@ -8,7 +8,7 @@
 <div class="hero"><div class="label">Card 001 · Idea · Dec 27, 2026</div><h1>DailyNotes: notes you can talk to</h1>
 <p>Everything Google Keep does (notes, checklists, labels, reminders, images, voice notes, sharing), plus an agent that captures what Fred says, files it, turns it into to-dos, reminds him at the right time, and answers questions about his notes, by voice or text.</p></div>
 <div class="layout"><aside class="toc"><h4>On this page</h4>
-<a href="#one">The idea in one minute</a><a href="#google">What Google Keep does today</a><a href="#superset">What we add: the agentic superset</a><a href="#talk">Voice and text</a><a href="#agents">The agents</a><a href="#arch">Architecture on AWS</a><a href="#flow">A spoken note becomes a to-do and a reminder</a><a href="#data">What it stores</a><a href="#daily">DailyTaskable: its daily tasks</a><a href="#connect">How it connects to the other Daily apps</a><a href="#google-sync">Living next to Google Keep</a><a href="#decide">Decisions to make</a><a href="#next">Next steps</a></aside>
+<a href="#one">The idea in one minute</a><a href="#google">What Google Keep does today</a><a href="#superset">What we add: the agentic superset</a><a href="#v1">Version 1: wrap first</a><a href="#talk">Voice and text</a><a href="#agents">The agents</a><a href="#arch">Architecture on AWS</a><a href="#flow">A spoken note becomes a to-do and a reminder</a><a href="#data">What it stores</a><a href="#daily">DailyTaskable: its daily tasks</a><a href="#connect">How it connects to the other Daily apps</a><a href="#google-sync">Living next to Google Keep</a><a href="#decide">Decisions to make</a><a href="#next">Next steps</a></aside>
 <main class="main">
 <div class="section" id="one"><div class="sh"><h2>The idea in one minute</h2></div>
 <div class="say"><b>Fred's idea</b>DailyNotes is a superset of what Google Keep does, but an agentic AI version that supports both voice and text, DailyTaskable and connected to the other Daily apps.</div>
@@ -39,6 +39,11 @@
 <tr><td><b>Daily digest</b></td><td>A morning summary: due today, overdue, new from meetings, notes worth revisiting</td></tr>
 <tr><td><b>Agent hand-off</b></td><td>"Turn this note into a document" or "put this on my calendar" through the other Daily apps' agents</td></tr>
 </table></div>
+</div>
+
+<div class="section" id="v1"><div class="sh"><h2>Version 1: wrap first</h2></div>
+<div class="card"><ul><li>Own: the notes, checklists, labels, reminders and to-dos live in DailyNotes, because Google Keep has no API for personal accounts.</li><li>Import: Google Keep from a Takeout export, once (IU-50).</li><li>Wrap later by configuration: OneNote pages (P3), for anyone who keeps notes there.</li><li>Own on top: capture by voice, auto-labels and links, ask your notes with citations, to-dos from meetings and documents, the morning digest.</li></ul></div>
+<div class="note">Wrap: Google or Microsoft does it and we connect. Own: we do it. Each feature's mode is a setting (card 003), so a function can move from Wrap to Own later.</div>
 </div>
 
 <div class="section" id="talk"><div class="sh"><h2>Voice and text</h2></div>

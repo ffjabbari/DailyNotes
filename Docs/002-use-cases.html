@@ -11,51 +11,51 @@
 <a href="#how">How to read this</a><a href="#capture">Capture</a><a href="#organize">Organize</a><a href="#remind">Reminders and to-dos</a><a href="#share">Share and move</a><a href="#seq">Asking your notes a question</a></aside>
 <main class="main">
 <div class="section" id="how"><div class="sh"><h2>How to read this</h2></div>
-<div class="card"><ul><li>Google has it? says whether Google Keep does this today (Yes, Partly or No). No means it is part of the agentic superset.</li><li>Version 1 is my proposal for what to build first: Keep, Later, or Decide (Fred chooses).</li><li>Proposed now: 12 of 21 use cases kept for version 1.</li><li>IDs are stable so requirements and tests can trace to them.</li></ul></div>
+<div class="card"><ul><li>Google has it? says whether Google Keep does this today (Yes, Partly or No). No means it is part of the agentic superset.</li><li>Version 1 is my proposal for what to build first: Keep, Later, or Decide (Fred chooses).</li><li>Mode: <b>Wrap</b> (Google or Microsoft does it; we connect), <b>Own</b> (we do it), <b>Both</b> (theirs with ours on top). It is a setting and can change later.</li><li>Proposed now: 12 of 21 use cases kept for version 1.</li><li>IDs are stable so requirements and tests can trace to them.</li></ul></div>
 </div>
 
 <div class="section" id="capture"><div class="sh"><h2>Capture</h2></div>
 <div class="card flush"><table>
-<tr><th>ID</th><th>Use case</th><th>What happens</th><th>Google has it?</th><th>Version 1</th></tr>
-<tr><td><b>UC-N01</b></td><td>Type a note</td><td>Title and text; saved instantly, synced everywhere</td><td>Yes</td><td><span class="pill lean">Keep</span></td></tr>
-<tr><td><b>UC-N02</b></td><td>Make a checklist</td><td>Items with check boxes; reorder; check off</td><td>Yes</td><td><span class="pill lean">Keep</span></td></tr>
-<tr><td><b>UC-N03</b></td><td>Speak a note</td><td>Speech to text, filed by the agent as note, to-do or reminder</td><td>Partly</td><td><span class="pill lean">Keep</span></td></tr>
-<tr><td><b>UC-N04</b></td><td>Add an image</td><td>Photo or screenshot; text in it becomes searchable</td><td>Yes</td><td><span class="pill open">Later</span></td></tr>
-<tr><td><b>UC-N05</b></td><td>Draw</td><td>Sketch in a note</td><td>Yes</td><td><span class="pill open">Later</span></td></tr>
-<tr><td><b>UC-N06</b></td><td>Keep a voice memo</td><td>Audio kept with its transcript, when asked</td><td>Yes</td><td><span class="pill">Decide</span></td></tr>
+<tr><th>ID</th><th>Use case</th><th>What happens</th><th>Google has it?</th><th>Mode</th><th>Version 1</th></tr>
+<tr><td><b>UC-N01</b></td><td>Type a note</td><td>Title and text; saved instantly, synced everywhere</td><td>Yes</td><td>Own; Wrap OneNote</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><td><b>UC-N02</b></td><td>Make a checklist</td><td>Items with check boxes; reorder; check off</td><td>Yes</td><td>Own; Wrap OneNote</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><td><b>UC-N03</b></td><td>Speak a note</td><td>Speech to text, filed by the agent as note, to-do or reminder</td><td>Partly</td><td>Own</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><td><b>UC-N04</b></td><td>Add an image</td><td>Photo or screenshot; text in it becomes searchable</td><td>Yes</td><td>Own</td><td><span class="pill open">Later</span></td></tr>
+<tr><td><b>UC-N05</b></td><td>Draw</td><td>Sketch in a note</td><td>Yes</td><td>Own</td><td><span class="pill open">Later</span></td></tr>
+<tr><td><b>UC-N06</b></td><td>Keep a voice memo</td><td>Audio kept with its transcript, when asked</td><td>Yes</td><td>Own</td><td><span class="pill">Decide</span></td></tr>
 </table></div>
 </div>
 
 <div class="section" id="organize"><div class="sh"><h2>Organize</h2></div>
 <div class="card flush"><table>
-<tr><th>ID</th><th>Use case</th><th>What happens</th><th>Google has it?</th><th>Version 1</th></tr>
-<tr><td><b>UC-N07</b></td><td>Labels, colors, pin, archive</td><td>As in Keep</td><td>Yes</td><td><span class="pill lean">Keep</span></td></tr>
-<tr><td><b>UC-N08</b></td><td>Auto-label and link</td><td>The agent suggests labels and links related notes</td><td>No</td><td><span class="pill lean">Keep</span></td></tr>
-<tr><td><b>UC-N09</b></td><td>Merge duplicates</td><td>The organizer finds and offers to merge</td><td>No</td><td><span class="pill open">Later</span></td></tr>
-<tr><td><b>UC-N10</b></td><td>Search</td><td>By words, label, color, type</td><td>Yes</td><td><span class="pill lean">Keep</span></td></tr>
-<tr><td><b>UC-N11</b></td><td>Ask your notes</td><td>Questions answered from notes, with citations</td><td>No</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><th>ID</th><th>Use case</th><th>What happens</th><th>Google has it?</th><th>Mode</th><th>Version 1</th></tr>
+<tr><td><b>UC-N07</b></td><td>Labels, colors, pin, archive</td><td>As in Keep</td><td>Yes</td><td>Own; Wrap OneNote</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><td><b>UC-N08</b></td><td>Auto-label and link</td><td>The agent suggests labels and links related notes</td><td>No</td><td>Own</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><td><b>UC-N09</b></td><td>Merge duplicates</td><td>The organizer finds and offers to merge</td><td>No</td><td>Own</td><td><span class="pill open">Later</span></td></tr>
+<tr><td><b>UC-N10</b></td><td>Search</td><td>By words, label, color, type</td><td>Yes</td><td>Own; Wrap OneNote</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><td><b>UC-N11</b></td><td>Ask your notes</td><td>Questions answered from notes, with citations</td><td>No</td><td>Own</td><td><span class="pill lean">Keep</span></td></tr>
 </table></div>
 </div>
 
 <div class="section" id="remind"><div class="sh"><h2>Reminders and to-dos</h2></div>
 <div class="card flush"><table>
-<tr><th>ID</th><th>Use case</th><th>What happens</th><th>Google has it?</th><th>Version 1</th></tr>
-<tr><td><b>UC-N12</b></td><td>Time reminder</td><td>At a time, with repeats</td><td>Yes</td><td><span class="pill lean">Keep</span></td></tr>
-<tr><td><b>UC-N13</b></td><td>Place reminder</td><td>When at a place</td><td>Yes</td><td><span class="pill open">Later</span></td></tr>
-<tr><td><b>UC-N14</b></td><td>Event reminder</td><td>Before or after a calendar event</td><td>No</td><td><span class="pill open">Later</span></td></tr>
-<tr><td><b>UC-N15</b></td><td>To-dos with owners and due dates</td><td>From meetings and documents, rolled into a daily list</td><td>No</td><td><span class="pill lean">Keep</span></td></tr>
-<tr><td><b>UC-N16</b></td><td>Daily digest</td><td>Morning tile and iMessage line</td><td>No</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><th>ID</th><th>Use case</th><th>What happens</th><th>Google has it?</th><th>Mode</th><th>Version 1</th></tr>
+<tr><td><b>UC-N12</b></td><td>Time reminder</td><td>At a time, with repeats</td><td>Yes</td><td>Own</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><td><b>UC-N13</b></td><td>Place reminder</td><td>When at a place</td><td>Yes</td><td>Own</td><td><span class="pill open">Later</span></td></tr>
+<tr><td><b>UC-N14</b></td><td>Event reminder</td><td>Before or after a calendar event</td><td>No</td><td>Own</td><td><span class="pill open">Later</span></td></tr>
+<tr><td><b>UC-N15</b></td><td>To-dos with owners and due dates</td><td>From meetings and documents, rolled into a daily list</td><td>No</td><td>Own</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><td><b>UC-N16</b></td><td>Daily digest</td><td>Morning tile and iMessage line</td><td>No</td><td>Own</td><td><span class="pill lean">Keep</span></td></tr>
 </table></div>
 </div>
 
 <div class="section" id="share"><div class="sh"><h2>Share and move</h2></div>
 <div class="card flush"><table>
-<tr><th>ID</th><th>Use case</th><th>What happens</th><th>Google has it?</th><th>Version 1</th></tr>
-<tr><td><b>UC-N17</b></td><td>Share a note</td><td>Collaborators edit together</td><td>Yes</td><td><span class="pill open">Later</span></td></tr>
-<tr><td><b>UC-N18</b></td><td>Note to document</td><td>Hand off to DailyDocuments</td><td>Partly</td><td><span class="pill open">Later</span></td></tr>
-<tr><td><b>UC-N19</b></td><td>To-do to calendar</td><td>Hand off to DailyCalendar for a time slot</td><td>No</td><td><span class="pill open">Later</span></td></tr>
-<tr><td><b>UC-N20</b></td><td>Import from Google Keep</td><td>From a Google Takeout export</td><td>No</td><td><span class="pill lean">Keep</span></td></tr>
-<tr><td><b>UC-N21</b></td><td>Export everything</td><td>Markdown and JSON</td><td>No</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><th>ID</th><th>Use case</th><th>What happens</th><th>Google has it?</th><th>Mode</th><th>Version 1</th></tr>
+<tr><td><b>UC-N17</b></td><td>Share a note</td><td>Collaborators edit together</td><td>Yes</td><td>Own</td><td><span class="pill open">Later</span></td></tr>
+<tr><td><b>UC-N18</b></td><td>Note to document</td><td>Hand off to DailyDocuments</td><td>Partly</td><td>Own</td><td><span class="pill open">Later</span></td></tr>
+<tr><td><b>UC-N19</b></td><td>To-do to calendar</td><td>Hand off to DailyCalendar for a time slot</td><td>No</td><td>Own</td><td><span class="pill open">Later</span></td></tr>
+<tr><td><b>UC-N20</b></td><td>Import from Google Keep</td><td>From a Google Takeout export</td><td>No</td><td>Own</td><td><span class="pill lean">Keep</span></td></tr>
+<tr><td><b>UC-N21</b></td><td>Export everything</td><td>Markdown and JSON</td><td>No</td><td>Own</td><td><span class="pill lean">Keep</span></td></tr>
 </table></div>
 </div>
 

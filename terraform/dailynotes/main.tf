@@ -98,6 +98,9 @@ resource "aws_ssm_parameter" "setting" {
     "features/reminders/enabled" = "true"
     "features/autolabel/enabled" = "true"
     "features/send/enabled"      = "true"
+    "phone/reminders"            = "true"
+    "phone/messages"             = "true"
+    "phone/warnings"             = "true"
   }
   name  = "/daily/dailynotes/${each.key}"
   type  = "String"
@@ -165,6 +168,7 @@ locals {
       { Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = local.models },
       { Effect = "Allow", Action = ["ssm:GetParametersByPath"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/dailynotes*" },
       { Effect = "Allow", Action = ["s3:GetObject"], Resource = "arn:aws:s3:::${var.results_bucket}/docs2/dailytasks/data/latest.json" },
+      { Effect = "Allow", Action = ["ssm:PutParameter"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/dailynotes/phone/*" },
       { Effect = "Allow", Action = ["events:PutEvents"], Resource = data.aws_cloudwatch_event_bus.suite.arn },
     ]
     outbox = [
@@ -177,6 +181,7 @@ locals {
     inbox = [
       { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"], Resource = aws_dynamodb_table.notes.arn },
       { Effect = "Allow", Action = ["ssm:GetParametersByPath"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/suite/integrations*" },
+      { Effect = "Allow", Action = ["ssm:GetParametersByPath"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/dailynotes*" },
     ]
     digest = [
       { Effect = "Allow", Action = ["dynamodb:Query"], Resource = aws_dynamodb_table.notes.arn },

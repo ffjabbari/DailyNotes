@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import time
 from datetime import UTC, date, datetime, timedelta
 
 from dailynotes import agent, keep, reminders
@@ -98,7 +99,7 @@ def summary(notes: Notes, run: dict | None, clock=None) -> dict:
 
 
 def route(method: str, path: str, query: dict, body: dict, notes: Notes, model, embed, s: dict, clock=None, latest=None,  # noqa: C901
-          emit=None) -> tuple[int, object]:
+          emit=None, put_setting=None) -> tuple[int, object]:
     """Every API call. Paths are relative to /docs2/dailynotes/api."""
     m = re.fullmatch(r"/notes/(n[0-9a-f]{12})(/items/(\d+)/toggle)?", path)
     if method == "GET" and path == "/notes":
@@ -152,6 +153,19 @@ def route(method: str, path: str, query: dict, body: dict, notes: Notes, model, 
         if not note:
             raise NoteError("no such note")
         return 200, send_note(note, str(body.get("to", "")), model, emit or (lambda e: None), clock)
+    if method == "GET" and path == "/phone":
+        return 200, [{"kind": k, "label": v, "on": phone_on(s, k)} for k, v in PHONE_KINDS.items()]
+    if method == "PUT" and path == "/phone":
+        k = str(body.get("kind", ""))
+        if k not in PHONE_KINDS or not isinstance(body.get("on"), bool):
+            raise NoteError("send a kind and on: true or false")
+        if put_setting is None:
+            raise NoteError("settings can't be changed here")
+        put_setting(f"phone/{k}", "true" if body["on"] else "false")
+        return 200, {"kind": k, "on": body["on"]}
+    if method == "POST" and path == "/phone/test":
+        to_phone(notes, "test", "Test from DailyNotes", "If this reached your iPhone, phone messages work.", clock=clock)
+        return 200, {"queued": True, "reply": "Queued. It reaches your iPhone within 5 minutes if the Mac is awake."}
     if method == "GET" and path == "/export":
         return 200, notes.export()
     if method == "GET" and path == "/settings":
@@ -178,7 +192,8 @@ def api_handler(event, context):  # Lambda function URL, reached only through Cl
         s = aws.settings()
         notes = Notes(aws.DynamoTable(os.environ["TABLE_NAME"]), embed=aws.bedrock_embed(s["agent/embed-model"]))
         status, out = route(method, path, event.get("queryStringParameters") or {}, data, notes,
-                            aws.bedrock_model(s["agent/model"]), notes.embed, s, latest=aws.latest_run, emit=aws.put_events)
+                            aws.bedrock_model(s["agent/model"]), notes.embed, s, latest=aws.latest_run, emit=aws.put_events,
+                            put_setting=aws.put_setting)
         return resp(status, out)
     except (NoteError, ValueError) as exc:
         return resp(400, {"error": str(exc)[:300]})
@@ -251,26 +266,36 @@ def outbox_handler(event, context):
         for nid, r in changes.items():
             synced[nid] = reminders.sync(nid, r, sch, os.environ["SCHEDULE_GROUP"], os.environ["REMINDER_ARN"], os.environ["SCHEDULER_ROLE_ARN"])
     return {"sent": len(entries), "schedules": synced}
-# ---------- Reminders: fired by Scheduler; the Mac pulls the queue ----------
+# ---------- The phone queue: the Mac pulls it every 5 minutes and sends each item as a notification and an iMessage ----------
 QUEUE_PK = "REMIND#fred"
-def fire(note_id: str, notes: Notes, clock=None) -> dict | None:
-    """A reminder is due: queue it for the Mac (kept 2 days) and return what to tell Fred."""
+PHONE_KINDS = {"reminders": "Reminders", "messages": "New website messages", "warnings": "Daily task warnings (for example AWS costs over budget)"}
+APP_URL = "https://ffjconsultingllc.com/docs2/dailynotes/"
+def phone_on(s: dict, kind: str) -> bool:
+    return str(s.get(f"phone/{kind}", "true")) == "true"
+def to_phone(notes: Notes, kind: str, headline: str, text: str = "", url: str = APP_URL, note_id: str = "", clock=None) -> dict:
+    """Queue one message for Fred's iPhone (kept 2 days if the Mac is asleep)."""
+    ts = now_iso(clock)
+    gone = (clock() if clock else datetime.now(UTC)) + timedelta(days=2)
+    msg = {"kind": kind, "headline": headline[:120], "title": headline[:120], "text": text[:300], "url": url, "note_id": note_id}
+    notes.table.put({"PK": QUEUE_PK, "SK": f"Q#{ts}#{time.time_ns():020d}", **msg, "time": ts, "ttl": int(gone.timestamp())})
+    return msg
+def fire(note_id: str, notes: Notes, clock=None, phone: bool = True) -> dict | None:
+    """A reminder is due: queue it for the phone (unless switched off) and return what to tell Fred."""
     note = notes.get(note_id)
     if not note or note.get("archived") or not note.get("remind"):
         return None
     todo = next((i["text"] for i in note.get("items", []) if not i.get("done")), "")
     msg = {"note_id": note_id, "title": note.get("title") or "(untitled)", "text": (todo or note.get("body", ""))[:300],
-           "url": f"https://ffjconsultingllc.com/docs2/dailynotes/#note-{note_id}"}
-    ts = now_iso(clock)
-    gone = (clock() if clock else datetime.now(UTC)) + timedelta(days=2)
-    notes.table.put({"PK": QUEUE_PK, "SK": f"Q#{ts}#{note_id}", **msg, "time": ts, "ttl": int(gone.timestamp())})
+           "url": f"{APP_URL}#note-{note_id}"}
+    if phone:
+        to_phone(notes, "reminders", f"Reminder: {msg['title']}", msg["text"], msg["url"], note_id, clock)
     return msg
 def pull(notes: Notes) -> list[dict]:
     """The Mac takes the queued reminders (each once)."""
     out = []
     for q in sorted(notes.table.query(QUEUE_PK, "Q#"), key=lambda x: x["SK"]):
         notes.table.delete(QUEUE_PK, q["SK"])
-        out.append({k: q[k] for k in ("note_id", "title", "text", "url", "time") if k in q})
+        out.append({k: q[k] for k in ("kind", "headline", "note_id", "title", "text", "url", "time") if k in q})
     return out
 def reminder_handler(event, context):
     from dailynotes import aws
@@ -279,7 +304,7 @@ def reminder_handler(event, context):
         return {"reminders": pull(notes)}
     if not feature(aws.settings(), "reminders"):
         return {"skipped": "reminders are turned off in settings"}
-    msg = fire(str((event or {}).get("note_id", "")), notes)
+    msg = fire(str((event or {}).get("note_id", "")), notes, phone=phone_on(aws.settings(), "reminders"))
     if not msg:
         return {"skipped": "no such note or no reminder"}
     import boto3
@@ -293,7 +318,7 @@ def reminder_handler(event, context):
 
 # ---------- Inbox: suite events become to-dos, once ----------
 
-def handle_inbox(ev: dict, notes: Notes, clock=None) -> str:
+def handle_inbox(ev: dict, notes: Notes, clock=None, s: dict | None = None) -> str:
     """IU-40: a daily task that warns becomes a to-do due today, exactly once per event."""
     detail = ev.get("detail") or {}
     event_id = detail.get("id") or ev.get("id")
@@ -308,6 +333,8 @@ def handle_inbox(ev: dict, notes: Notes, clock=None) -> str:
                       "items": [{"text": f"Look at {d.get('title', 'the task')}: {d.get('summary', '')}"[:300], "due": today(clock).isoformat(),
                                  "source": "task", "link": f"dailytasks:task:{d.get('app')}/{d.get('task')}"}],
                       "link": f"dailytasks:task:{d.get('app')}/{d.get('task')}"})
+        if phone_on(s or {}, "warnings"):
+            to_phone(notes, "warnings", f"Daily task warning: {d.get('title', 'a daily task')}"[:120], str(d.get("summary", "")), clock=clock)
         return "created to-do"
     if ev.get("detail-type") == "contact.message.received":
         d = detail.get("data") or {}
@@ -317,6 +344,9 @@ def handle_inbox(ev: dict, notes: Notes, clock=None) -> str:
                       "items": [{"text": f"Reply to {name} ({email})"[:300], "due": today(clock).isoformat(), "source": "contact",
                                  "link": f"website:contact:{detail.get('id', '')}"}],
                       "link": f"website:contact:{detail.get('id', '')}"})
+        if phone_on(s or {}, "messages"):
+            to_phone(notes, "messages", f"Website message from {name}", f"{str(d.get('message', ''))[:240]} ({email})",
+                     f"{APP_URL}#messages", clock=clock)
         return "created message"
     return "ignored"
 
@@ -329,7 +359,7 @@ def inbox_handler(event, context):
         return "IU-40 is turned off in settings"
     if event.get("detail-type") == "contact.message.received" and str(s.get("IU-60/enabled", "true")) != "true":
         return "IU-60 is turned off in settings"
-    return handle_inbox(event, Notes(aws.DynamoTable(os.environ["TABLE_NAME"])))
+    return handle_inbox(event, Notes(aws.DynamoTable(os.environ["TABLE_NAME"])), s=aws.settings())
 
 
 # ---------- Morning digest: a dailytask/1 task ----------

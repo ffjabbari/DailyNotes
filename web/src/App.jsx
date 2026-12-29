@@ -192,6 +192,30 @@ function Note({ n, onEdit, onToggle, onPin, onArchive, onDelete, onSend, highlig
   )
 }
 
+// What goes to Fred's iPhone (an iMessage from the Mac, within 5 minutes): one switch per kind, and a test.
+function Phone({ setError }) {
+  const [kinds, setKinds] = useState(null)
+  const [note, setNote] = useState('')
+  useEffect(() => { call('GET', '/phone').then(setKinds).catch(() => setKinds([])) }, [])
+  async function flip(k) {
+    try { await call('PUT', '/phone', { kind: k.kind, on: !k.on }); setKinds((ks) => ks.map((x) => (x.kind === k.kind ? { ...x, on: !k.on } : x))) }
+    catch (e) { setError(e.message) }
+  }
+  async function test() { try { setNote((await call('POST', '/phone/test')).reply) } catch (e) { setError(e.message) } }
+  if (!kinds || kinds.length === 0) return null
+  return (
+    <section className="panel phone">
+      <div className="bar"><h2>📱 To my iPhone</h2><span className="muted">sent as an iMessage from the Mac within 5 minutes; the morning message with AWS costs comes at 7:45</span></div>
+      <div className="row phone-row">
+        {kinds.map((k) => (
+          <label key={k.kind} className="switch"><input type="checkbox" checked={k.on} onChange={() => flip(k)} /> {k.label}</label>))}
+        <button className="ghost" onClick={test}>Send a test</button>
+      </div>
+      {note && <p className="muted">{note}</p>}
+    </section>
+  )
+}
+
 // Contact-form messages (label "messages"): open until the "Reply to ..." to-do is ticked.
 function Messages({ notes, onToggle, onOpen }) {
   const msgs = notes.filter((n) => n.labels.includes('messages') && !n.archived)
@@ -331,6 +355,7 @@ export default function App() {
         {notice && <div className="notice">{notice} <button className="link" onClick={() => setNotice('')}>dismiss</button></div>}
         <DailyTasksToday />
         <Messages notes={notes} onToggle={toggle} onOpen={open} />
+        <Phone setError={setError} />
         <div className="top">
           <Capture onSaved={load} setError={setError} />
           <Today todos={todos} onToggle={toggle} />

@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 import pytest
 from boto3.dynamodb.types import TypeSerializer
 from dailynotes import keep, reminders
-from dailynotes.handlers import fire, pull, route, schedule_changes, send_note, stream_to_events
+from dailynotes.handlers import fire, handle_inbox, pull, route, schedule_changes, send_note, stream_to_events
 from dailynotes.store import NoteError, Notes, clean_note
 from test_notes import MON, S, MemTable, fake_embed
 @pytest.fixture
@@ -129,3 +129,30 @@ def test_1b_features_can_be_turned_off(notes):
     n = notes.create({"title": "x"})
     for path, body in (("/import", {"notes": []}), ("/suggest", {"title": "x"}), (f"/notes/{n['id']}/send", {"to": "documents"})):
         assert route("POST", path, {}, body, notes, None, None, off)[0] == 403
+def test_website_messages_and_warnings_go_to_the_phone_unless_switched_off(notes):
+    msg = {"detail-type": "contact.message.received", "detail": {"id": "m1", "data": {"name": "Ann", "email": "a@x.com", "message": "Can we talk?"}}}
+    assert handle_inbox(msg, notes, clock=lambda: MON, s={}) == "created message"
+    warn = {"detail-type": "dailytask.task.warn", "detail": {"id": "w1", "data": {"title": "AWS costs", "summary": "work2 at 85% of budget"}}}
+    assert handle_inbox(warn, notes, clock=lambda: MON, s={}) == "created to-do"
+    got = pull(notes)
+    assert [g["headline"] for g in got] == ["Website message from Ann", "Daily task warning: AWS costs"]
+    assert "Can we talk?" in got[0]["text"] and got[0]["url"].endswith("#messages")
+    off = {"phone/messages": "false", "phone/warnings": "false"}
+    handle_inbox({**msg, "detail": {**msg["detail"], "id": "m2"}}, notes, clock=lambda: MON, s=off)
+    handle_inbox({**warn, "detail": {**warn["detail"], "id": "w2"}}, notes, clock=lambda: MON, s=off)
+    assert pull(notes) == []
+def test_phone_switches_and_test_message(notes):
+    saved = {}
+    code, out = route("GET", "/phone", {}, {}, notes, None, None, {**S, "phone/warnings": "false"})
+    assert code == 200 and {k["kind"]: k["on"] for k in out} == {"reminders": True, "messages": True, "warnings": False}
+    route("PUT", "/phone", {}, {"kind": "messages", "on": False}, notes, None, None, S, put_setting=saved.__setitem__)
+    assert saved == {"phone/messages": "false"}
+    for bad in ({"kind": "everything", "on": True}, {"kind": "messages", "on": "yes"}):
+        with pytest.raises(NoteError):
+            route("PUT", "/phone", {}, bad, notes, None, None, S, put_setting=saved.__setitem__)
+    assert route("POST", "/phone/test", {}, {}, notes, None, None, S, clock=lambda: MON)[1]["queued"]
+    assert [g["kind"] for g in pull(notes)] == ["test"]
+def test_reminder_respects_the_phone_switch(notes):
+    n = notes.create({"title": "Call bank", "remind": {"at": "2026-12-29T09:00"}})
+    assert fire(n["id"], notes, clock=lambda: MON, phone=False)["title"] == "Call bank"
+    assert pull(notes) == []

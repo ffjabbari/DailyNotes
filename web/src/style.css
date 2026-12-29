@@ -51,3 +51,4 @@ footer { text-align:center; color:var(--grey); font-size:12px; margin:20px 0 8px
 .chip { background:#e8eef7; color:var(--navy); border-radius:999px; padding:2px 10px; margin:0 4px 0 0; font-size:12px; }
 .remind { align-items:center; flex-wrap:wrap; font-size:13px; } .remind label { display:flex; gap:6px; align-items:center; }
 .when-remind { margin:0; font-size:12px; color:#8a5a00; }
+.phone-row { flex-wrap:wrap; align-items:center; gap:14px; font-size:14px; } .switch { display:flex; gap:6px; align-items:center; }

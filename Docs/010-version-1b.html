@@ -8,7 +8,7 @@
 <div class="hero"><div class="label">Card 010 · Built and tested · Dec 28, 2026</div><h1>DailyNotes version 1b: Keep import, reminders, suggestions, sending</h1>
 <p>Version 1b adds what Keep users expect and what the suite needs: import from Google Keep, time reminders with repeats on the Mac and iPhone, labels and related notes suggested by the agent, and sending a note's meeting to DailyCalendar or the note to DailyDocuments.</p></div>
 <div class="layout"><aside class="toc"><h4>On this page</h4>
-<a href="#import">Import Google Keep</a><a href="#remind">Reminders</a><a href="#labels">Suggested labels and related notes</a><a href="#send">Send to Calendar and Documents</a><a href="#settings">Settings</a><a href="#tests">Tests</a><a href="#cost">Cost</a></aside>
+<a href="#import">Import Google Keep</a><a href="#remind">Reminders</a><a href="#labels">Suggested labels and related notes</a><a href="#send">Send to Calendar and Documents</a><a href="#phone">To my iPhone</a><a href="#settings">Settings</a><a href="#tests">Tests</a><a href="#cost">Cost</a></aside>
 <main class="main">
 <div class="section" id="import"><div class="sh"><h2>Import Google Keep</h2></div>
 <div class="card"><ol><li>In Google Takeout, export Keep only. Unzip it.</li><li>In DailyNotes, click <b>Import Keep</b> and pick every <code>.json</code> file in <code>Takeout/Keep</code>.</li><li>The page sends them 25 at a time. Titles, text, checklists (with ticks), labels, colors, pinned, archived and the original dates come across. Each note gets the label <code>keep</code>.</li><li>Trashed notes, empty notes and image-only notes are skipped (image text search is a later step).</li><li>Importing the same export again adds nothing: each Keep note is remembered by a fingerprint.</li></ol></div>
@@ -63,6 +63,10 @@ flowchart LR
 <div class="card"><ul><li><b>→ Calendar</b>: the agent finds a meeting (who, day, time, length). The code checks it: the date is real and not past, the time is HH:MM, 5 to 480 minutes.</li><li><b>→ Document</b>: the note is offered to DailyDocuments to become a linked document.</li><li>Labeling a note <code>agenda</code> sends it to the meeting's agenda (IU-04).</li><li>Events carry IDs, titles and the draft, never the note's text. Nothing reaches anyone else without Fred's OK.</li><li>DailyCalendar and DailyDocuments are designed, not built. Their events wait in a 90-day archive on the bus and are replayed when the apps exist.</li></ul></div>
 </div>
 
+<div class="section" id="phone"><div class="sh"><h2>To my iPhone</h2></div>
+<div class="card"><ul><li>One phone queue in the notes table holds everything meant for Fred's iPhone: reminders, new website messages, and daily-task warnings (for example AWS costs over budget).</li><li>The Mac takes the queue every 5 minutes with its invoke-only key, shows a Mac notification and sends an iMessage from Fred's own Apple ID. Items wait 2 days if the Mac is asleep.</li><li>The <b>To my iPhone</b> panel in DailyNotes has one switch per kind and <b>Send a test</b>. The switches are settings (<code>phone/*</code>); the page may change only those.</li><li>The morning message (summary and AWS costs) still comes from the Mac's 7:45 job.</li><li>Tested live on Dec 28, 2026: a message sent through the website's contact form reached the iPhone 4 minutes later.</li></ul></div>
+</div>
+
 <div class="section" id="settings"><div class="sh"><h2>Settings</h2></div>
 <div class="card flush"><table>
 <tr><th>Setting (under /daily/dailynotes/)</th><th>Turns on</th><th>Default</th></tr>
@@ -70,6 +74,7 @@ flowchart LR
 <tr><td><b>features/reminders/enabled</b></td><td>Reminders fire</td><td>true</td></tr>
 <tr><td><b>features/autolabel/enabled</b></td><td>Suggest labels and related notes</td><td>true</td></tr>
 <tr><td><b>features/send/enabled</b></td><td>Send to Calendar and Documents</td><td>true</td></tr>
+<tr><td><b>phone/reminders, phone/messages, phone/warnings</b></td><td>What goes to the iPhone (the To my iPhone panel)</td><td>true</td></tr>
 </table></div>
 </div>
 
@@ -83,6 +88,7 @@ flowchart LR
 <tr><td><b>Suggestions are checked; a failing model suggests nothing</b></td><td>Unit tests, and live</td><td>Built and tested</td></tr>
 <tr><td><b>Meeting drafts: checked fields, past dates refused, no note text in events</b></td><td>Unit tests, and live on 5 phrasings</td><td>Built and tested</td></tr>
 <tr><td><b>Features turn off by setting</b></td><td>Unit tests</td><td>Built and tested</td></tr>
+<tr><td><b>Website messages and warnings reach the phone queue in order; switches respected</b></td><td>Unit tests, and live Dec 28</td><td>Built and tested</td></tr>
 <tr><td><b>DailyCalendar and DailyDocuments act on the drafts</b></td><td>Those apps</td><td>Designed, not built</td></tr>
 </table></div>
 </div>

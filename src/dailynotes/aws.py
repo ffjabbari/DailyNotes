@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from typing import Any
 
@@ -20,6 +21,9 @@ DEFAULTS = {
     "features/reminders/enabled": "true",
     "features/autolabel/enabled": "true",
     "features/send/enabled": "true",
+    "phone/reminders": "true",
+    "phone/messages": "true",
+    "phone/warnings": "true",
 }
 
 
@@ -154,3 +158,10 @@ def put_events(entries: list[dict], bus: str | None = None, client=None) -> None
         r = c.put_events(Entries=[{"EventBusName": bus, "Source": "dailynotes", "DetailType": e["type"], "Detail": json.dumps(e)} for e in entries[i:i + 10]])
         if r.get("FailedEntryCount"):
             raise RuntimeError(f"the bus refused {r['FailedEntryCount']} event(s); the stream batch will be retried")
+def put_setting(key: str, value: str, ssm=None) -> None:
+    """Only the phone switches can be written from the page (IAM allows /daily/dailynotes/phone/* only)."""
+    import boto3
+    if not re.fullmatch(r"phone/[a-z]+", key) or value not in ("true", "false"):
+        raise ValueError("only phone switches can be changed here")
+    (ssm or boto3.client("ssm")).put_parameter(Name=f"/daily/dailynotes/{key}", Value=value, Type="String", Overwrite=True)
+    _settings.pop("/daily/dailynotes/", None)  # this container sees the change at once

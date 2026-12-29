@@ -156,3 +156,12 @@ def test_reminder_respects_the_phone_switch(notes):
     n = notes.create({"title": "Call bank", "remind": {"at": "2026-12-29T09:00"}})
     assert fire(n["id"], notes, clock=lambda: MON, phone=False)["title"] == "Call bank"
     assert pull(notes) == []
+def test_a_document_made_from_a_note_is_linked_back_once(notes):
+    n = notes.create({"title": "Moodle demo", "body": "Alex on Jan 5"})
+    ev = {"detail-type": "document.created", "detail": {"id": "d1", "data": {"note_id": n["id"], "title": "Moodle demo", "url": "https://docs.google.com/x"}}}
+    assert handle_inbox(ev, notes, clock=lambda: MON, s={}) == "linked document"
+    got = notes.get(n["id"])
+    assert got["body"].endswith("Document: Moodle demo https://docs.google.com/x") and "document" in got["labels"]
+    assert handle_inbox({**ev, "detail": {**ev["detail"], "id": "d2"}}, notes, clock=lambda: MON, s={}) == "linked document"
+    assert notes.get(n["id"])["body"].count("Document:") == 1
+    assert handle_inbox({**ev, "detail": {"id": "d3", "data": {"note_id": n["id"], "url": "javascript:x"}}}, notes, s={}) == "ignored: no note"

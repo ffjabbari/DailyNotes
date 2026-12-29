@@ -261,7 +261,7 @@ resource "aws_lambda_event_source_mapping" "outbox" {
 resource "aws_cloudwatch_event_rule" "inbox" {
   name           = "dailynotes-inbox"
   event_bus_name = var.suite_bus_name
-  event_pattern  = jsonencode({ "detail-type" = ["dailytask.task.warn", "contact.message.received"] })
+  event_pattern  = jsonencode({ "detail-type" = ["dailytask.task.warn", "contact.message.received", "document.created"] })
   tags           = { "costaware:component" = "inbox" }
 }
 

@@ -12,8 +12,8 @@ import re
 import secrets
 from datetime import UTC, date, datetime, timedelta
 
-from dailynotes import agent
-from dailynotes.store import NoteError, Notes, public
+from dailynotes import agent, keep, reminders
+from dailynotes.store import NoteError, Notes, clean_note, now_iso, public
 
 try:
     from zoneinfo import ZoneInfo
@@ -25,6 +25,26 @@ except Exception:  # noqa: BLE001
     TZ = timezone(timedelta(hours=-6))
 
 API_PREFIX = "/docs2/dailynotes/api"
+SEND_RE = re.compile(r"/notes/(n[0-9a-f]{12})/send")
+def feature(s: dict, name: str) -> bool:
+    """1b features default to on; a setting of anything but "true" turns one off."""
+    return str(s.get(f"features/{name}/enabled", "true")) == "true"
+def send_note(note: dict, to: str, model, emit, clock=None) -> dict:
+    """FR-N16: a meeting found in the note goes to DailyCalendar as a draft (IU-02); the note goes to DailyDocuments (IU-03).
+    Both apps read these events from the suite bus (archived there until they are built). Events carry IDs and titles, not note text."""
+    base = {"spec": "daily-event/1", "source": "dailynotes", "time": now_iso(clock), "user": "fred", "origin": "suite",
+            "subject": f"dailynotes:note:{note['id']}", "id": f"evt-{secrets.token_hex(8)}", "correlation_id": f"corr-{secrets.token_hex(4)}"}
+    if to == "calendar":
+        draft = agent.find_meeting(note, today(clock), model)
+        if not draft:
+            return {"sent": False, "reply": "I found no meeting with a date in this note."}
+        emit([{**base, "type": "note.meeting.detected", "data": {"note_id": note["id"], "title": note.get("title", ""), "draft": draft}}])
+        when = f"{draft['date']} {draft['time'] or '(no time)'}"
+        return {"sent": True, "draft": draft, "reply": f"Sent a draft meeting to DailyCalendar: {draft['title']}, {when}. It waits there for your OK."}
+    if to == "documents":
+        emit([{**base, "type": "note.promote.requested", "data": {"note_id": note["id"], "title": note.get("title", "")}}])
+        return {"sent": True, "reply": "Sent to DailyDocuments; it will become a document linked to this note."}
+    raise NoteError("send to calendar or documents")
 
 
 def today(clock=None) -> date:
@@ -77,7 +97,8 @@ def summary(notes: Notes, run: dict | None, clock=None) -> dict:
             "morning_run": (run or {}).get("summary")}
 
 
-def route(method: str, path: str, query: dict, body: dict, notes: Notes, model, embed, s: dict, clock=None, latest=None) -> tuple[int, object]:
+def route(method: str, path: str, query: dict, body: dict, notes: Notes, model, embed, s: dict, clock=None, latest=None,  # noqa: C901
+          emit=None) -> tuple[int, object]:
     """Every API call. Paths are relative to /docs2/dailynotes/api."""
     m = re.fullmatch(r"/notes/(n[0-9a-f]{12})(/items/(\d+)/toggle)?", path)
     if method == "GET" and path == "/notes":
@@ -114,6 +135,23 @@ def route(method: str, path: str, query: dict, body: dict, notes: Notes, model, 
         return 200, agent.answer(q, top, model)
     if method == "GET" and path == "/summary":
         return 200, summary(notes, latest() if latest else None, clock)
+    if method == "POST" and path == "/import":
+        if not feature(s, "import"):
+            return 403, {"error": "import is turned off in settings"}
+        return 200, keep.import_batch(notes, body.get("notes"))
+    if method == "POST" and path == "/suggest":
+        if not feature(s, "autolabel"):
+            return 403, {"error": "suggestions are turned off in settings"}
+        draft = {**clean_note({**body, "source": "typed"}), "id": str(body.get("id") or "")}
+        return 200, agent.suggest(draft, notes.all(include_archived=False), notes.labels(), model, embed)
+    sm = SEND_RE.fullmatch(path)
+    if sm and method == "POST":
+        if not feature(s, "send"):
+            return 403, {"error": "sending is turned off in settings"}
+        note = notes.get(sm.group(1))
+        if not note:
+            raise NoteError("no such note")
+        return 200, send_note(note, str(body.get("to", "")), model, emit or (lambda e: None), clock)
     if method == "GET" and path == "/export":
         return 200, notes.export()
     if method == "GET" and path == "/settings":
@@ -140,7 +178,7 @@ def api_handler(event, context):  # Lambda function URL, reached only through Cl
         s = aws.settings()
         notes = Notes(aws.DynamoTable(os.environ["TABLE_NAME"]), embed=aws.bedrock_embed(s["agent/embed-model"]))
         status, out = route(method, path, event.get("queryStringParameters") or {}, data, notes,
-                            aws.bedrock_model(s["agent/model"]), notes.embed, s, latest=aws.latest_run)
+                            aws.bedrock_model(s["agent/model"]), notes.embed, s, latest=aws.latest_run, emit=aws.put_events)
         return resp(status, out)
     except (NoteError, ValueError) as exc:
         return resp(400, {"error": str(exc)[:300]})
@@ -148,17 +186,15 @@ def api_handler(event, context):  # Lambda function URL, reached only through Cl
 
 # ---------- Outbox: table changes become suite events ----------
 
+def img(r: dict, k: str) -> dict | None:
+    """One image (NewImage or OldImage) of a stream record as plain values."""
+    from boto3.dynamodb.types import TypeDeserializer
+    des = TypeDeserializer()
+    raw = r.get("dynamodb", {}).get(k)
+    # Skip binary attributes (the search vector arrives as base64 text in stream records; events never carry it).
+    return {a: des.deserialize(v) for a, v in raw.items() if not ({"B", "BS"} & set(v))} if raw else None
 def stream_to_events(records: list[dict]) -> list[dict]:
     """DynamoDB stream records for notes become daily-event/1 events: no bodies, just IDs, titles, labels and to-do changes."""
-    from boto3.dynamodb.types import TypeDeserializer
-
-    des = TypeDeserializer()
-
-    def img(r, k):
-        raw = r.get("dynamodb", {}).get(k)
-        # Skip binary attributes (the search vector arrives as base64 text in stream records; events never carry it).
-        return {a: des.deserialize(v) for a, v in raw.items() if not ({"B", "BS"} & set(v))} if raw else None
-
     out = []
     for r in records:
         new, old = img(r, "NewImage"), img(r, "OldImage")
@@ -171,6 +207,9 @@ def stream_to_events(records: list[dict]) -> list[dict]:
                 "correlation_id": f"corr-{secrets.token_hex(4)}"}
         out.append({**base, "id": f"evt-{r.get('eventID', secrets.token_hex(6))}", "type": kind,
                     "data": {"title": cur.get("title", ""), "type": cur.get("type"), "labels": list(cur.get("labels") or []), "version": int(cur.get("version") or 0)}})
+        if new and kind != "note.deleted" and "agenda" in (new.get("labels") or []) and "agenda" not in ((old or {}).get("labels") or []):
+            out.append({**base, "id": f"evt-{r.get('eventID', '')}-agenda", "type": "note.agenda.item.added",  # IU-04
+                        "data": {"note_id": nid, "title": cur.get("title", "")}})
         if new and kind != "note.deleted":
             before = {(i.get("text"), i.get("due")): bool(i.get("done")) for i in ((old or {}).get("items") or [])}
             for idx, i in enumerate(new.get("items") or []):
@@ -188,13 +227,68 @@ def stream_to_events(records: list[dict]) -> list[dict]:
     return out
 
 
+def schedule_changes(records: list[dict], clock=None) -> dict[str, dict | None]:
+    """Notes whose reminder must be (re)scheduled or removed: note ID to the reminder wanted now (None removes it)."""
+    now_local = (clock() if clock else datetime.now(UTC)).astimezone(TZ).replace(tzinfo=None)
+    out: dict[str, dict | None] = {}
+    for r in records:
+        new, old = img(r, "NewImage"), img(r, "OldImage")
+        cur = new or old or {}
+        if str(cur.get("SK", "")).startswith("NOTE#") and reminders.changed(old, new):
+            out[cur["id"]] = reminders.wanted(new, now_local)
+    return out
 def outbox_handler(event, context):
     from dailynotes import aws
-
-    entries = stream_to_events(event.get("Records", []))
+    records = event.get("Records", [])
+    entries = stream_to_events(records)
     if entries:
         aws.put_events(entries)
-    return {"sent": len(entries)}
+    synced = {}
+    changes = schedule_changes(records)
+    if changes:
+        import boto3
+        sch = boto3.client("scheduler")
+        for nid, r in changes.items():
+            synced[nid] = reminders.sync(nid, r, sch, os.environ["SCHEDULE_GROUP"], os.environ["REMINDER_ARN"], os.environ["SCHEDULER_ROLE_ARN"])
+    return {"sent": len(entries), "schedules": synced}
+# ---------- Reminders: fired by Scheduler; the Mac pulls the queue ----------
+QUEUE_PK = "REMIND#fred"
+def fire(note_id: str, notes: Notes, clock=None) -> dict | None:
+    """A reminder is due: queue it for the Mac (kept 2 days) and return what to tell Fred."""
+    note = notes.get(note_id)
+    if not note or note.get("archived") or not note.get("remind"):
+        return None
+    todo = next((i["text"] for i in note.get("items", []) if not i.get("done")), "")
+    msg = {"note_id": note_id, "title": note.get("title") or "(untitled)", "text": (todo or note.get("body", ""))[:300],
+           "url": f"https://ffjconsultingllc.com/docs2/dailynotes/#note-{note_id}"}
+    ts = now_iso(clock)
+    gone = (clock() if clock else datetime.now(UTC)) + timedelta(days=2)
+    notes.table.put({"PK": QUEUE_PK, "SK": f"Q#{ts}#{note_id}", **msg, "time": ts, "ttl": int(gone.timestamp())})
+    return msg
+def pull(notes: Notes) -> list[dict]:
+    """The Mac takes the queued reminders (each once)."""
+    out = []
+    for q in sorted(notes.table.query(QUEUE_PK, "Q#"), key=lambda x: x["SK"]):
+        notes.table.delete(QUEUE_PK, q["SK"])
+        out.append({k: q[k] for k in ("note_id", "title", "text", "url", "time") if k in q})
+    return out
+def reminder_handler(event, context):
+    from dailynotes import aws
+    notes = Notes(aws.DynamoTable(os.environ["TABLE_NAME"]))
+    if isinstance(event, dict) and event.get("action") == "pull":
+        return {"reminders": pull(notes)}
+    if not feature(aws.settings(), "reminders"):
+        return {"skipped": "reminders are turned off in settings"}
+    msg = fire(str((event or {}).get("note_id", "")), notes)
+    if not msg:
+        return {"skipped": "no such note or no reminder"}
+    import boto3
+    boto3.client("sns").publish(TopicArn=os.environ["TOPIC_ARN"], Subject=f"Reminder: {msg['title']}"[:99],
+                                Message=f"{msg['title']}\n{msg['text']}\n\n{msg['url']}")
+    aws.put_events([{"spec": "daily-event/1", "source": "dailynotes", "type": "note.reminder.due", "id": f"evt-{secrets.token_hex(8)}",
+                     "time": now_iso(), "user": "fred", "origin": "suite", "subject": f"dailynotes:note:{msg['note_id']}",
+                     "data": {"note_id": msg["note_id"], "title": msg["title"]}}])
+    return {"fired": msg["note_id"]}
 
 
 # ---------- Inbox: suite events become to-dos, once ----------

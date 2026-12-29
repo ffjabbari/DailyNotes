@@ -19,3 +19,8 @@ variable "results_bucket" {
   description = "The website's private bucket where the DailyTask runner writes runs (docs2/dailytasks/data/). Set in terraform.tfvars."
   type        = string
 }
+
+variable "notify_email" {
+  description = "Where reminder emails go (set in terraform.tfvars, which is git-ignored)"
+  type        = string
+}

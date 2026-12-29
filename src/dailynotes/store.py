@@ -15,6 +15,21 @@ TYPES = ("note", "checklist")
 COLORS = ("default", "red", "orange", "yellow", "green", "teal", "blue", "purple", "gray")
 SOURCES = ("typed", "voice", "meeting", "document", "task", "import", "contact")
 MAX_TITLE, MAX_BODY, MAX_ITEMS, MAX_LABELS = 200, 20_000, 200, 20
+REPEATS = ("none", "daily", "weekly", "monthly", "yearly")
+def clean_remind(r) -> dict | None:
+    """A time reminder in St. Louis time: {"at": "YYYY-MM-DDTHH:MM", "repeat": one of REPEATS}, or None."""
+    if not r:
+        return None
+    if not isinstance(r, dict):
+        raise NoteError("reminder must be an object with at and repeat")
+    try:
+        at = datetime.strptime(str(r.get("at", ""))[:16], "%Y-%m-%dT%H:%M").strftime("%Y-%m-%dT%H:%M")
+    except ValueError as exc:
+        raise NoteError(f"bad reminder time {r.get('at')!r}") from exc
+    rep = r.get("repeat") or "none"
+    if rep not in REPEATS:
+        raise NoteError(f"repeat must be one of {REPEATS}")
+    return {"at": at, "repeat": rep}
 
 
 class Table(Protocol):
@@ -63,7 +78,7 @@ def clean_note(n: dict) -> dict:
     src = n.get("source", "typed")
     return {"type": t, "title": title, "body": body, "items": items, "labels": labels, "color": color if color in COLORS else "default",
             "pinned": bool(n.get("pinned", False)), "archived": bool(n.get("archived", False)), "source": src if src in SOURCES else "typed",
-            "link": str(n.get("link") or "")[:300] or None}
+            "link": str(n.get("link") or "")[:300] or None, "remind": clean_remind(n.get("remind"))}
 
 
 def public(item: dict) -> dict:
@@ -95,9 +110,9 @@ class Notes:
         self.table.put(item)
         return item
 
-    def create(self, n: dict) -> dict:
+    def create(self, n: dict, created: str | None = None) -> dict:
         note_id = f"n{secrets.token_hex(6)}"
-        return self._save(note_id, clean_note(n), now_iso(self.clock), 1)
+        return self._save(note_id, clean_note(n), created or now_iso(self.clock), 1)
 
     def get(self, note_id: str) -> dict | None:
         item = self.table.get(self.pk, f"NOTE#{note_id}")
@@ -107,7 +122,7 @@ class Notes:
         old = self.get(note_id)
         if not old:
             raise NoteError("no such note")
-        merged = {**{k: old.get(k) for k in ("type", "title", "body", "items", "labels", "color", "pinned", "archived", "source", "link")}, **changes}
+        merged = {**{k: old.get(k) for k in ("type", "title", "body", "items", "labels", "color", "pinned", "archived", "source", "link", "remind")}, **changes}
         return self._save(note_id, clean_note(merged), old["created"], int(old.get("version", 1)) + 1)
 
     def delete(self, note_id: str, keep_days: int = 30) -> None:
@@ -151,6 +166,8 @@ class Notes:
                     out.append({"note_id": n["id"], "note_title": n.get("title", ""), "index": i, **it})
         return sorted(out, key=lambda t: (t["due"], t["text"]))
 
+    def labels(self) -> list[str]:
+        return sorted({lb for n in self.all() for lb in n.get("labels", [])})
     def seen_event(self, event_id: str, days: int = 7) -> bool:
         """True if this event was already handled; otherwise record it (a conditional write) and return False."""
         gone = (self.clock() if self.clock else datetime.now(UTC)) + timedelta(days=days)

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>010 · Version 1b</title>
+<link rel="stylesheet" href="cards.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+</head><body>
+<nav class="topnav"><a class="back" href="index.html">← All cards</a><span class="title">010 · Version 1b</span></nav>
+<div class="hero"><div class="label">Card 010 · Built and tested · Dec 28, 2026</div><h1>DailyNotes version 1b: Keep import, reminders, suggestions, sending</h1>
+<p>Version 1b adds what Keep users expect and what the suite needs: import from Google Keep, time reminders with repeats on the Mac and iPhone, labels and related notes suggested by the agent, and sending a note's meeting to DailyCalendar or the note to DailyDocuments.</p></div>
+<div class="layout"><aside class="toc"><h4>On this page</h4>
+<a href="#import">Import Google Keep</a><a href="#remind">Reminders</a><a href="#labels">Suggested labels and related notes</a><a href="#send">Send to Calendar and Documents</a><a href="#settings">Settings</a><a href="#tests">Tests</a><a href="#cost">Cost</a></aside>
+<main class="main">
+<div class="section" id="import"><div class="sh"><h2>Import Google Keep</h2></div>
+<div class="card"><ol><li>In Google Takeout, export Keep only. Unzip it.</li><li>In DailyNotes, click <b>Import Keep</b> and pick every <code>.json</code> file in <code>Takeout/Keep</code>.</li><li>The page sends them 25 at a time. Titles, text, checklists (with ticks), labels, colors, pinned, archived and the original dates come across. Each note gets the label <code>keep</code>.</li><li>Trashed notes, empty notes and image-only notes are skipped (image text search is a later step).</li><li>Importing the same export again adds nothing: each Keep note is remembered by a fingerprint.</li></ol></div>
+</div>
+
+<div class="section" id="remind"><div class="sh"><h2>Reminders</h2></div>
+<div class="diagram"><h4>A reminder from the editor to the iPhone</h4><div class="mermaid">
+sequenceDiagram
+    participant P as DailyNotes page
+    participant T as Notes table
+    participant O as Outbox (stream)
+    participant S as Scheduler
+    participant R as Reminder Lambda
+    participant M as Mac (every 5 min)
+    P->>T: save note with reminder
+    T->>O: change record
+    O->>S: create, update or delete schedule note-ID
+    S->>R: at the time (St. Louis time)
+    R->>R: email Fred, event note.reminder.due
+    R->>T: queue for the Mac (kept 2 days)
+    M->>R: pull (invoke-only key)
+    R-->>M: due reminders, each once
+    M->>M: Mac notification and iMessage
+</div></div>
+<div class="card"><ul><li>In the note editor: <b>Remind me</b> with a date and time, once or daily, weekly, monthly or yearly.</li><li>One EventBridge Scheduler schedule per note, in St. Louis time. A one-time schedule deletes itself after it fires.</li><li>The outbox keeps schedules in step with the notes, so archiving or deleting a note removes its reminder whatever changed it.</li><li>Delivery: an email from AWS (arrives even when the Mac sleeps), and a Mac notification plus an iMessage from the Mac within 5 minutes.</li><li>Tested live on Dec 28, 2026: set at 17:40, fired at 17:43, delivered to the Mac and iPhone at 17:45.</li></ul></div>
+</div>
+
+<div class="section" id="labels"><div class="sh"><h2>Suggested labels and related notes</h2></div>
+<div class="card"><ul><li><b>Suggest</b> in the editor asks the agent for up to 3 labels, preferring labels already in use. Click one to add it.</li><li>The code checks every suggestion: lowercase, short, not already on the note. A failing model suggests nothing.</li><li>Related notes come from the same meaning-plus-words search as Ask; only close matches are shown.</li></ul></div>
+</div>
+
+<div class="section" id="send"><div class="sh"><h2>Send to Calendar and Documents</h2></div>
+<div class="diagram"><h4>Drafts for the suite, held until the apps are built</h4><div class="mermaid">
+flowchart LR
+    N[Note] -->|Calendar| A[Agent finds the meeting]
+    A -->|checked: date not past, time, length| E1[note.meeting.detected&lt;br/&gt;draft event]
+    N -->|Document| E2[note.promote.requested]
+    N -->|label agenda| E3[note.agenda.item.added]
+    E1 --> BUS[daily-suite bus]
+    E2 --> BUS
+    E3 --> BUS
+    BUS --> AR[Drafts archive, 90 days]
+    AR -. replayed when built .-> C[DailyCalendar and DailyDocuments]
+    classDef user fill:#ffffff,stroke:#0073cf,stroke-width:2px,color:#0c2340
+    classDef core fill:#0c2340,stroke:#e8a020,stroke-width:2px,color:#ffffff
+    classDef gov fill:#0f3460,stroke:#0073cf,stroke-width:1.5px,color:#ffffff
+    classDef svc fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+    classDef data fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ai fill:#fff7e6,stroke:#e8a020,stroke-width:2px,color:#0c2340
+    classDef ext fill:#e8eef7,stroke:#0f3460,stroke-width:1.5px,color:#0c2340
+</div></div>
+<div class="card"><ul><li><b>→ Calendar</b>: the agent finds a meeting (who, day, time, length). The code checks it: the date is real and not past, the time is HH:MM, 5 to 480 minutes.</li><li><b>→ Document</b>: the note is offered to DailyDocuments to become a linked document.</li><li>Labeling a note <code>agenda</code> sends it to the meeting's agenda (IU-04).</li><li>Events carry IDs, titles and the draft, never the note's text. Nothing reaches anyone else without Fred's OK.</li><li>DailyCalendar and DailyDocuments are designed, not built. Their events wait in a 90-day archive on the bus and are replayed when the apps exist.</li></ul></div>
+</div>
+
+<div class="section" id="settings"><div class="sh"><h2>Settings</h2></div>
+<div class="card flush"><table>
+<tr><th>Setting (under /daily/dailynotes/)</th><th>Turns on</th><th>Default</th></tr>
+<tr><td><b>features/import/enabled</b></td><td>Keep import</td><td>true</td></tr>
+<tr><td><b>features/reminders/enabled</b></td><td>Reminders fire</td><td>true</td></tr>
+<tr><td><b>features/autolabel/enabled</b></td><td>Suggest labels and related notes</td><td>true</td></tr>
+<tr><td><b>features/send/enabled</b></td><td>Send to Calendar and Documents</td><td>true</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="tests"><div class="sh"><h2>Tests</h2></div>
+<div class="card flush"><table>
+<tr><th>What</th><th>How</th><th>Status</th></tr>
+<tr><td><b>Keep import: mapping, dates, colors, skips, imports once, batch limit</b></td><td>Unit tests</td><td>Built and tested</td></tr>
+<tr><td><b>Reminder checks, schedule expressions, create, update and delete</b></td><td>Unit tests</td><td>Built and tested</td></tr>
+<tr><td><b>Outbox decides which schedules to touch (past, archived, unchanged)</b></td><td>Unit tests</td><td>Built and tested</td></tr>
+<tr><td><b>Fired reminder is queued once and pulled once</b></td><td>Unit tests, and live Dec 28</td><td>Built and tested</td></tr>
+<tr><td><b>Suggestions are checked; a failing model suggests nothing</b></td><td>Unit tests, and live</td><td>Built and tested</td></tr>
+<tr><td><b>Meeting drafts: checked fields, past dates refused, no note text in events</b></td><td>Unit tests, and live on 5 phrasings</td><td>Built and tested</td></tr>
+<tr><td><b>Features turn off by setting</b></td><td>Unit tests</td><td>Built and tested</td></tr>
+<tr><td><b>DailyCalendar and DailyDocuments act on the drafts</b></td><td>Those apps</td><td>Designed, not built</td></tr>
+</table></div>
+</div>
+
+<div class="section" id="cost"><div class="sh"><h2>Cost</h2></div>
+<div class="card"><ul><li>Scheduler, Lambda, the email topic and the archive bill per use. The Mac's pull every 5 minutes is about 8,600 Lambda calls a month, inside the free tier.</li><li>Expected cost: under one cent a month at Fred's size.</li></ul></div>
+</div>
+
+</main></div>
+<script src="cards.js"></script>
+</body></html>

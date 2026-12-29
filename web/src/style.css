@@ -46,3 +46,8 @@ footer { text-align:center; color:var(--grey); font-size:12px; margin:20px 0 8px
 .msgs .m-head { display:flex; justify-content:space-between; color:var(--navy); } .msgs .m-body { margin:4px 0; white-space:pre-wrap; }
 .msgs .m-actions { display:flex; gap:12px; align-items:center; font-size:13px; } .msgs .m-actions a { color:var(--blue); }
 .msgs li.replied { opacity:.65; }
+.notice { background:#e9f7ef; color:#166534; border-radius:8px; padding:10px 14px; margin-bottom:12px; }
+.suggest { font-size:13px; display:flex; flex-direction:column; gap:4px; }
+.chip { background:#e8eef7; color:var(--navy); border-radius:999px; padding:2px 10px; margin:0 4px 0 0; font-size:12px; }
+.remind { align-items:center; flex-wrap:wrap; font-size:13px; } .remind label { display:flex; gap:6px; align-items:center; }
+.when-remind { margin:0; font-size:12px; color:#8a5a00; }

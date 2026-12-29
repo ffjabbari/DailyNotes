@@ -35,11 +35,13 @@ locals {
     "arn:aws:bedrock:*::foundation-model/amazon.titan-embed-text-v2:0",
   ]
   lambdas = {
-    api    = { handler = "dailynotes.handlers.api_handler", timeout = 30, memory = 512 }
-    outbox = { handler = "dailynotes.handlers.outbox_handler", timeout = 30, memory = 256 }
-    inbox  = { handler = "dailynotes.handlers.inbox_handler", timeout = 30, memory = 256 }
-    digest = { handler = "dailynotes.handlers.digest_handler", timeout = 30, memory = 256 }
+    api      = { handler = "dailynotes.handlers.api_handler", timeout = 30, memory = 512 }
+    outbox   = { handler = "dailynotes.handlers.outbox_handler", timeout = 30, memory = 256 }
+    inbox    = { handler = "dailynotes.handlers.inbox_handler", timeout = 30, memory = 256 }
+    digest   = { handler = "dailynotes.handlers.digest_handler", timeout = 30, memory = 256 }
+    reminder = { handler = "dailynotes.handlers.reminder_handler", timeout = 30, memory = 256 }
   }
+  reminder_arn = "arn:aws:lambda:us-east-1:${local.account}:function:dailynotes-reminder"
 }
 
 # ---------- Data ----------
@@ -86,12 +88,16 @@ resource "aws_dynamodb_table" "notes" {
 
 resource "aws_ssm_parameter" "setting" {
   for_each = {
-    "features/capture/enabled" = "true"
-    "features/ask/enabled"     = "true"
-    "features/voice/engine"    = "browser"
-    "agent/model"              = "us.amazon.nova-lite-v1:0"
-    "agent/embed-model"        = "amazon.titan-embed-text-v2:0"
-    "retention/deleted-days"   = "30"
+    "features/capture/enabled"   = "true"
+    "features/ask/enabled"       = "true"
+    "features/voice/engine"      = "browser"
+    "agent/model"                = "us.amazon.nova-lite-v1:0"
+    "agent/embed-model"          = "amazon.titan-embed-text-v2:0"
+    "retention/deleted-days"     = "30"
+    "features/import/enabled"    = "true"
+    "features/reminders/enabled" = "true"
+    "features/autolabel/enabled" = "true"
+    "features/send/enabled"      = "true"
   }
   name  = "/daily/dailynotes/${each.key}"
   type  = "String"
@@ -125,7 +131,8 @@ data "archive_file" "code" {
   excludes = ["dailynotes.egg-info/PKG-INFO", "dailynotes.egg-info/SOURCES.txt", "dailynotes.egg-info/dependency_links.txt",
     "dailynotes.egg-info/requires.txt", "dailynotes.egg-info/top_level.txt", "dailynotes/__pycache__/__init__.cpython-312.pyc",
     "dailynotes/__pycache__/agent.cpython-312.pyc", "dailynotes/__pycache__/aws.cpython-312.pyc", "dailynotes/__pycache__/handlers.cpython-312.pyc",
-  "dailynotes/__pycache__/store.cpython-312.pyc"]
+    "dailynotes/__pycache__/store.cpython-312.pyc", "dailynotes/__pycache__/keep.cpython-312.pyc",
+  "dailynotes/__pycache__/reminders.cpython-312.pyc"]
 }
 
 resource "random_password" "origin" {
@@ -158,10 +165,14 @@ locals {
       { Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = local.models },
       { Effect = "Allow", Action = ["ssm:GetParametersByPath"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/dailynotes*" },
       { Effect = "Allow", Action = ["s3:GetObject"], Resource = "arn:aws:s3:::${var.results_bucket}/docs2/dailytasks/data/latest.json" },
+      { Effect = "Allow", Action = ["events:PutEvents"], Resource = data.aws_cloudwatch_event_bus.suite.arn },
     ]
     outbox = [
       { Effect = "Allow", Action = ["dynamodb:GetRecords", "dynamodb:GetShardIterator", "dynamodb:DescribeStream", "dynamodb:ListStreams"], Resource = "${aws_dynamodb_table.notes.arn}/stream/*" },
       { Effect = "Allow", Action = ["events:PutEvents"], Resource = data.aws_cloudwatch_event_bus.suite.arn },
+      { Effect = "Allow", Action = ["scheduler:CreateSchedule", "scheduler:UpdateSchedule", "scheduler:DeleteSchedule"],
+      Resource = "arn:aws:scheduler:us-east-1:${local.account}:schedule/${aws_scheduler_schedule_group.reminders.name}/*" },
+      { Effect = "Allow", Action = ["iam:PassRole"], Resource = aws_iam_role.scheduler.arn },
     ]
     inbox = [
       { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"], Resource = aws_dynamodb_table.notes.arn },
@@ -169,6 +180,12 @@ locals {
     ]
     digest = [
       { Effect = "Allow", Action = ["dynamodb:Query"], Resource = aws_dynamodb_table.notes.arn },
+    ]
+    reminder = [
+      { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:DeleteItem"], Resource = aws_dynamodb_table.notes.arn },
+      { Effect = "Allow", Action = ["ssm:GetParametersByPath"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/dailynotes*" },
+      { Effect = "Allow", Action = ["sns:Publish"], Resource = aws_sns_topic.reminders.arn },
+      { Effect = "Allow", Action = ["events:PutEvents"], Resource = data.aws_cloudwatch_event_bus.suite.arn },
     ]
   }
 }
@@ -194,6 +211,9 @@ resource "aws_lambda_function" "fn" {
   environment {
     variables = merge(
       { TABLE_NAME = aws_dynamodb_table.notes.name, BUS_NAME = var.suite_bus_name, RESULTS_BUCKET = var.results_bucket },
+      each.key == "outbox" ? { SCHEDULE_GROUP = aws_scheduler_schedule_group.reminders.name, REMINDER_ARN = local.reminder_arn,
+      SCHEDULER_ROLE_ARN = aws_iam_role.scheduler.arn } : {},
+      each.key == "reminder" ? { TOPIC_ARN = aws_sns_topic.reminders.arn } : {},
       each.key == "api" ? { ORIGIN_SECRET = random_password.origin.result } : {}
     )
   }
@@ -270,4 +290,40 @@ module "dailytask" {
       keep_days   = 90
     }
   }
+}
+
+# ---------- 1b reminders (FR-N14): one Scheduler schedule per note, kept in step by the outbox ----------
+resource "aws_scheduler_schedule_group" "reminders" {
+  name = "dailynotes"
+  tags = { "costaware:component" = "reminder" }
+}
+resource "aws_iam_role" "scheduler" {
+  name = "dailynotes-scheduler"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "scheduler.amazonaws.com" }, Action = "sts:AssumeRole",
+    Condition = { StringEquals = { "aws:SourceAccount" = local.account } } }]
+  })
+  tags = { "costaware:component" = "reminder" }
+}
+resource "aws_iam_role_policy" "scheduler" {
+  name   = "invoke-reminder"
+  role   = aws_iam_role.scheduler.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "lambda:InvokeFunction", Resource = local.reminder_arn }] })
+}
+resource "aws_sns_topic" "reminders" {
+  name = "dailynotes-reminders"
+  tags = { "costaware:component" = "reminder" }
+}
+resource "aws_sns_topic_subscription" "fred" {
+  topic_arn = aws_sns_topic.reminders.arn
+  protocol  = "email"
+  endpoint  = var.notify_email
+}
+# ---------- 1b sending (FR-N16): drafts for DailyCalendar and DailyDocuments wait in an archive until those apps are built ----------
+resource "aws_cloudwatch_event_archive" "drafts" {
+  name             = "daily-suite-drafts"
+  event_source_arn = data.aws_cloudwatch_event_bus.suite.arn
+  retention_days   = 90
+  event_pattern    = jsonencode({ "detail-type" = ["note.meeting.detected", "note.promote.requested", "note.agenda.item.added"] })
 }

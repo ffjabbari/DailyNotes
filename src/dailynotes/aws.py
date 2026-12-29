@@ -16,6 +16,10 @@ DEFAULTS = {
     "agent/model": "us.amazon.nova-lite-v1:0",
     "agent/embed-model": "amazon.titan-embed-text-v2:0",
     "retention/deleted-days": "30",
+    "features/import/enabled": "true",
+    "features/reminders/enabled": "true",
+    "features/autolabel/enabled": "true",
+    "features/send/enabled": "true",
 }
 
 

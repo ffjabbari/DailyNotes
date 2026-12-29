@@ -2,3 +2,4 @@
 registry_bucket = "<the DailyTasks registry bucket>"
 # suite_bus_name = "daily-suite"
 results_bucket  = "<the private Docs2 bucket>"
+notify_email    = "<your email>"

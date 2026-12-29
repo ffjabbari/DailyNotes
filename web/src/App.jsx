@@ -112,9 +112,19 @@ function Today({ todos, onToggle }) {
   )
 }
 
-function Editor({ note, onSave, onCancel }) {
-  const [d, setD] = useState(() => ({ title: '', body: '', items: [], labels: [], color: 'default', ...(note || {}) }))
+const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly']
+function Editor({ note, onSave, onCancel, onOpen }) {
+  const [d, setD] = useState(() => ({ title: '', body: '', items: [], labels: [], color: 'default', remind: null, ...(note || {}) }))
   const [labels, setLabels] = useState((note?.labels || []).join(', '))
+  const [sug, setSug] = useState(null)
+  const [sugBusy, setSugBusy] = useState(false)
+  const current = () => labels.split(',').map((x) => x.trim()).filter(Boolean)
+  async function suggest() {
+    setSugBusy(true)
+    try { setSug(await call('POST', '/suggest', { id: d.id, title: d.title, body: d.body, items: d.items.filter((i) => i.text.trim()), labels: current() })) }
+    catch (e) { setSug({ labels: [], related: [], error: e.message }) } finally { setSugBusy(false) }
+  }
+  const addLabel = (l) => { const c = current(); if (!c.includes(l)) setLabels([...c, l].join(', ')) }
   const set = (k, v) => setD((x) => ({ ...x, [k]: v }))
   const setItem = (i, k, v) => set('items', d.items.map((it, j) => (j === i ? { ...it, [k]: v } : it)))
   return (
@@ -131,21 +141,39 @@ function Editor({ note, onSave, onCancel }) {
       <button className="link" onClick={() => set('items', [...d.items, { text: '', done: false, due: null }])}>+ checklist item</button>
       <div className="row small">
         <input value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="labels, comma separated" />
+        <button className="ghost" onClick={suggest} disabled={sugBusy}>{sugBusy ? 'Thinking…' : 'Suggest'}</button>
         <select value={d.color} onChange={(e) => set('color', e.target.value)}>{COLORS.map((c) => <option key={c}>{c}</option>)}</select>
       </div>
+      {sug && <div className="suggest">
+        {sug.error ? <span className="muted">{sug.error}</span> : <>
+          {sug.labels.length > 0 ? <>Labels: {sug.labels.map((l) => <button key={l} className="chip" onClick={() => addLabel(l)}>+ {l}</button>)}</> : <span className="muted">No new labels to suggest.</span>}
+          {sug.related.length > 0 && <div>Related: {sug.related.map((r) => <button key={r.id} className="link" onClick={() => onOpen(r.id)}>{r.title}</button>)}</div>}
+        </>}
+      </div>}
+      <div className="row small remind">
+        <label>⏰ Remind me <input type="datetime-local" value={d.remind?.at || ''} onChange={(e) => set('remind', e.target.value ? { at: e.target.value, repeat: d.remind?.repeat || 'none' } : null)} /></label>
+        <select value={d.remind?.repeat || 'none'} disabled={!d.remind} onChange={(e) => set('remind', { ...d.remind, repeat: e.target.value })} aria-label="Repeat">
+          {REPEATS.map((r) => <option key={r} value={r}>{r === 'none' ? 'once' : r}</option>)}</select>
+        {d.remind && <button className="link" onClick={() => set('remind', null)}>no reminder</button>}
+      </div>
       <div className="row small">
-        <button onClick={() => onSave({ ...d, items: d.items.filter((i) => i.text.trim()), labels: labels.split(',').map((x) => x.trim()).filter(Boolean) })}>Save</button>
+        <button onClick={() => onSave({ ...d, items: d.items.filter((i) => i.text.trim()), labels: current() })}>Save</button>
         <button className="ghost" onClick={onCancel}>Cancel</button>
       </div>
     </div>
   )
 }
 
-function Note({ n, onEdit, onToggle, onPin, onArchive, onDelete, highlight }) {
+function when(r) {
+  const t = new Date(r.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return r.repeat && r.repeat !== 'none' ? `${t}, ${r.repeat}` : t
+}
+function Note({ n, onEdit, onToggle, onPin, onArchive, onDelete, onSend, highlight }) {
   return (
     <div id={`note-${n.id}`} className={`note c-${n.color} ${highlight ? 'hl' : ''}`}>
       <div className="head"><b>{n.title || '(untitled)'}</b>{n.pinned && <span title="Pinned">📌</span>}</div>
       {n.body && <p className="body">{n.body}</p>}
+      {n.remind && <p className="when-remind">⏰ {when(n.remind)}</p>}
       {n.items?.length > 0 && <ul className="items">{n.items.map((it, i) => (
         <li key={i}><input type="checkbox" checked={!!it.done} onChange={() => onToggle(n.id, i)} /><span className={it.done ? 'done' : ''}>{it.text}</span>
           {it.due && <span className="when">{it.due}</span>}</li>))}</ul>}
@@ -156,6 +184,8 @@ function Note({ n, onEdit, onToggle, onPin, onArchive, onDelete, highlight }) {
           <button className="link" onClick={() => onPin(n)}>{n.pinned ? 'Unpin' : 'Pin'}</button>
           <button className="link" onClick={() => onArchive(n)}>{n.archived ? 'Unarchive' : 'Archive'}</button>
           <button className="link" onClick={() => onDelete(n)}>Delete</button>
+          <button className="link" title="Find a meeting in this note and send it to DailyCalendar as a draft" onClick={() => onSend(n, 'calendar')}>→ Calendar</button>
+          <button className="link" title="Send this note to DailyDocuments" onClick={() => onSend(n, 'documents')}>→ Document</button>
         </span>
       </div>
     </div>
@@ -230,6 +260,8 @@ export default function App() {
   const [error, setError] = useState('')
   const [highlight, setHighlight] = useState('')
   const [loaded, setLoaded] = useState(false)
+  const [notice, setNotice] = useState('')
+  const fileRef = useRef(null)
 
   const load = useCallback(async () => {
     try {
@@ -239,6 +271,10 @@ export default function App() {
     } catch (e) { setError(e.message) } finally { setLoaded(true) }
   }, [label])
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const m = window.location.hash.match(/^#note-(n[0-9a-f]{12})$/)
+    if (m && loaded) open(m[1])
+  }, [loaded])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = (fn) => async (...a) => { try { await fn(...a); await load(); if (q) search(q) } catch (e) { setError(e.message) } }
   const toggle = act((id, i) => call('POST', `/notes/${id}/items/${i}/toggle`))
@@ -246,6 +282,25 @@ export default function App() {
   const archive = act((n) => call('PUT', `/notes/${n.id}`, { archived: !n.archived }))
   const remove = act((n) => (confirm('Delete this note? It can be recovered for 30 days.') ? call('DELETE', `/notes/${n.id}`) : null))
   const save = act(async (d) => { if (d.id) await call('PUT', `/notes/${d.id}`, d); else await call('POST', '/notes', d); setEditing(null) })
+  async function send(n, to) {
+    try { const r = await call('POST', `/notes/${n.id}/send`, { to }); setNotice(r.reply) } catch (e) { setError(e.message) }
+  }
+  // Google Keep import: unzip the Takeout file, then pick every .json file in Takeout/Keep. Sent 25 at a time; importing twice adds nothing.
+  async function importKeep(files) {
+    const list = [...files].filter((f) => f.name.endsWith('.json'))
+    if (!list.length) { setError('Pick the .json files from the Takeout/Keep folder.'); return }
+    const done = { imported: 0, already: 0, skipped: 0 }
+    try {
+      for (let i = 0; i < list.length; i += 25) {
+        setNotice(`Importing ${Math.min(i + 25, list.length)} of ${list.length}…`)
+        const batch = (await Promise.all(list.slice(i, i + 25).map((f) => f.text().then((t) => { try { return JSON.parse(t) } catch { return null } })))).filter(Boolean)
+        const r = await call('POST', '/import', { notes: batch })
+        Object.keys(done).forEach((k) => { done[k] += r[k] || 0 })
+      }
+      setNotice(`Keep import: ${done.imported} imported, ${done.already} already here, ${done.skipped} skipped (trashed, empty or image only).`)
+      await load()
+    } catch (e) { setError(e.message) } finally { if (fileRef.current) fileRef.current.value = '' }
+  }
   async function search(text) {
     setQ(text)
     if (!text.trim()) { setResults(null); return }
@@ -273,6 +328,7 @@ export default function App() {
       <main className="wrap">
         {error === 'signin' ? <div className="error">Your sign-in has expired. <a href="/docs2/dailynotes/">Sign in again</a>.</div>
           : error && <div className="error">{error} <button className="link" onClick={() => setError('')}>dismiss</button></div>}
+        {notice && <div className="notice">{notice} <button className="link" onClick={() => setNotice('')}>dismiss</button></div>}
         <DailyTasksToday />
         <Messages notes={notes} onToggle={toggle} onOpen={open} />
         <div className="top">
@@ -287,12 +343,14 @@ export default function App() {
             <select value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Label"><option value="">All labels</option>{allLabels.map((l) => <option key={l}>{l}</option>)}</select>
             <button onClick={() => setEditing('new')}>New note</button>
             <button className="ghost" onClick={exportAll}>Export</button>
+            <button className="ghost" onClick={() => fileRef.current?.click()} title="Pick the .json files in Takeout/Keep">Import Keep</button>
+            <input ref={fileRef} type="file" accept=".json,application/json" multiple hidden onChange={(e) => importKeep(e.target.files)} />
           </div>
-          {editing === 'new' && <Editor onSave={save} onCancel={() => setEditing(null)} />}
+          {editing === 'new' && <Editor onSave={save} onCancel={() => setEditing(null)} onOpen={open} />}
           {loaded && shown.length === 0 && !editing && <p className="muted">{results ? 'No notes match.' : 'No notes yet. Capture one above.'}</p>}
           <div className="grid">{shown.map((n) => (editing && editing !== 'new' && editing.id === n.id
-            ? <Editor key={n.id} note={n} onSave={save} onCancel={() => setEditing(null)} />
-            : <Note key={n.id} n={n} highlight={highlight === n.id} onEdit={setEditing} onToggle={toggle} onPin={pin} onArchive={archive} onDelete={remove} />))}</div>
+            ? <Editor key={n.id} note={n} onSave={save} onCancel={() => setEditing(null)} onOpen={(id) => { setEditing(null); open(id) }} />
+            : <Note key={n.id} n={n} highlight={highlight === n.id} onEdit={setEditing} onToggle={toggle} onPin={pin} onArchive={archive} onDelete={remove} onSend={send} />))}</div>
         </section>
         <footer>DailyNotes · part of the Daily suite · voice is recognized in your browser; no audio is kept</footer>
       </main>

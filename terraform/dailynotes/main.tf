@@ -101,6 +101,7 @@ resource "aws_ssm_parameter" "setting" {
     "phone/reminders"            = "true"
     "phone/messages"             = "true"
     "phone/warnings"             = "true"
+    "phone/briefings"            = "true"
   }
   name  = "/daily/dailynotes/${each.key}"
   type  = "String"
@@ -261,7 +262,7 @@ resource "aws_lambda_event_source_mapping" "outbox" {
 resource "aws_cloudwatch_event_rule" "inbox" {
   name           = "dailynotes-inbox"
   event_bus_name = var.suite_bus_name
-  event_pattern  = jsonencode({ "detail-type" = ["dailytask.task.warn", "contact.message.received", "document.created"] })
+  event_pattern  = jsonencode({ "detail-type" = ["dailytask.task.warn", "contact.message.received", "document.created", "calendar.event.created"] })
   tags           = { "costaware:component" = "inbox" }
 }
 

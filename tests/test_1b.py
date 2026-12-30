@@ -144,7 +144,7 @@ def test_website_messages_and_warnings_go_to_the_phone_unless_switched_off(notes
 def test_phone_switches_and_test_message(notes):
     saved = {}
     code, out = route("GET", "/phone", {}, {}, notes, None, None, {**S, "phone/warnings": "false"})
-    assert code == 200 and {k["kind"]: k["on"] for k in out} == {"reminders": True, "messages": True, "warnings": False}
+    assert code == 200 and {k["kind"]: k["on"] for k in out} == {"reminders": True, "messages": True, "warnings": False, "briefings": True}
     route("PUT", "/phone", {}, {"kind": "messages", "on": False}, notes, None, None, S, put_setting=saved.__setitem__)
     assert saved == {"phone/messages": "false"}
     for bad in ({"kind": "everything", "on": True}, {"kind": "messages", "on": "yes"}):
@@ -165,3 +165,10 @@ def test_a_document_made_from_a_note_is_linked_back_once(notes):
     assert handle_inbox({**ev, "detail": {**ev["detail"], "id": "d2"}}, notes, clock=lambda: MON, s={}) == "linked document"
     assert notes.get(n["id"])["body"].count("Document:") == 1
     assert handle_inbox({**ev, "detail": {"id": "d3", "data": {"note_id": n["id"], "url": "javascript:x"}}}, notes, s={}) == "ignored: no note"
+def test_an_event_made_from_a_note_is_linked_back(notes):
+    n = notes.create({"title": "Meet Alex", "body": "Tuesday at 10"})
+    ev = {"detail-type": "calendar.event.created", "detail": {"id": "c1", "data": {"note_id": n["id"], "title": "Meet Alex", "start": "2026-12-29T10:00:00-06:00",
+                                                                                   "url": "https://www.google.com/calendar/event?eid=x"}}}
+    assert handle_inbox(ev, notes, clock=lambda: MON, s={}) == "linked event"
+    got = notes.get(n["id"])
+    assert "Event: Meet Alex 2026-12-29 10:00 https://www.google.com/calendar/event?eid=x" in got["body"] and "calendar" in got["labels"]

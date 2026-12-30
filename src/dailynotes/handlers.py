@@ -268,7 +268,8 @@ def outbox_handler(event, context):
     return {"sent": len(entries), "schedules": synced}
 # ---------- The phone queue: the Mac pulls it every 5 minutes and sends each item as a notification and an iMessage ----------
 QUEUE_PK = "REMIND#fred"
-PHONE_KINDS = {"reminders": "Reminders", "messages": "New website messages", "warnings": "Daily task warnings (for example AWS costs over budget)"}
+PHONE_KINDS = {"reminders": "Reminders", "messages": "New website messages", "warnings": "Daily task warnings (for example AWS costs over budget)",
+               "briefings": "Meeting briefings, 10 minutes before (DailyCalendar)"}
 APP_URL = "https://ffjconsultingllc.com/docs2/dailynotes/"
 def phone_on(s: dict, kind: str) -> bool:
     return str(s.get(f"phone/{kind}", "true")) == "true"
@@ -348,16 +349,17 @@ def handle_inbox(ev: dict, notes: Notes, clock=None, s: dict | None = None) -> s
             to_phone(notes, "messages", f"Website message from {name}", f"{str(d.get('message', ''))[:240]} ({email})",
                      f"{APP_URL}#messages", clock=clock)
         return "created message"
-    if ev.get("detail-type") == "document.created":  # IU-03 back link: the document made from this note
+    if ev.get("detail-type") in ("document.created", "calendar.event.created"):  # back links: the document (IU-03) or event (IU-02) made from this note
         d = detail.get("data") or {}
         note = notes.get(str(d.get("note_id") or ""))
         if not note or not str(d.get("url", "")).startswith("https://"):
             return "ignored: no note"
+        doc = ev["detail-type"] == "document.created"
         body = (note.get("body") or "").rstrip()
-        line = f"Document: {d.get('title', 'document')} {d['url']}"
+        line = f"Document: {d.get('title', 'document')} {d['url']}" if doc else f"Event: {d.get('title', 'event')} {str(d.get('start', ''))[:16].replace('T', ' ')} {d['url']}"
         if line not in body:
-            notes.update(note["id"], {"body": f"{body}\n\n{line}".strip(), "labels": sorted({*note.get("labels", []), "document"})})
-        return "linked document"
+            notes.update(note["id"], {"body": f"{body}\n\n{line}".strip(), "labels": sorted({*note.get("labels", []), "document" if doc else "calendar"})})
+        return "linked document" if doc else "linked event"
     return "ignored"
 def inbox_handler(event, context):
     from dailynotes import aws

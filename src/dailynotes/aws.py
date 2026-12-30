@@ -24,6 +24,7 @@ DEFAULTS = {
     "phone/reminders": "true",
     "phone/messages": "true",
     "phone/warnings": "true",
+    "phone/briefings": "true",
 }
 
 

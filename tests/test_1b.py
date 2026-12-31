@@ -172,3 +172,13 @@ def test_an_event_made_from_a_note_is_linked_back(notes):
     assert handle_inbox(ev, notes, clock=lambda: MON, s={}) == "linked event"
     got = notes.get(n["id"])
     assert "Event: Meet Alex 2026-12-29 10:00 https://www.google.com/calendar/event?eid=x" in got["body"] and "calendar" in got["labels"]
+def test_a_clientrequest_note_is_written_and_its_document_asked_for_once(notes):
+    sent = []
+    ev = {"detail-type": "clientrequest.note.requested", "detail": {"id": "cr1", "data": {"title": "Acme call", "text": "Acme call\nThey want teachers by department", "doc": True}}}
+    assert handle_inbox(ev, notes, clock=lambda: MON, s={}, emit=sent.extend) == "created note and asked for its document"
+    n = next(x for x in notes.all() if x["title"] == "Acme call")
+    assert n["labels"] == ["from-clientrequest"] and n["source"] == "clientrequest" and n["link"] == "clientrequest:cr1"
+    assert sent[0]["type"] == "note.copy.requested" and sent[0]["data"] == {"note_id": n["id"], "title": "Acme call"}
+    assert handle_inbox(ev, notes, clock=lambda: MON, s={}, emit=sent.extend) == "duplicate" and len(sent) == 1
+    plain = {"detail-type": "clientrequest.note.requested", "detail": {"id": "cr2", "data": {"text": "just a note"}}}
+    assert handle_inbox(plain, notes, clock=lambda: MON, s={}, emit=sent.extend) == "created note" and len(sent) == 1

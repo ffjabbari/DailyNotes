@@ -13,7 +13,7 @@ from typing import Any, Protocol
 
 TYPES = ("note", "checklist")
 COLORS = ("default", "red", "orange", "yellow", "green", "teal", "blue", "purple", "gray")
-SOURCES = ("typed", "voice", "meeting", "document", "task", "import", "contact")
+SOURCES = ("typed", "voice", "meeting", "document", "task", "import", "contact", "clientrequest")
 MAX_TITLE, MAX_BODY, MAX_ITEMS, MAX_LABELS = 200, 20_000, 200, 20
 REPEATS = ("none", "daily", "weekly", "monthly", "yearly")
 def clean_remind(r) -> dict | None:

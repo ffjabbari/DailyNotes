@@ -319,7 +319,7 @@ def reminder_handler(event, context):
 
 # ---------- Inbox: suite events become to-dos, once ----------
 
-def handle_inbox(ev: dict, notes: Notes, clock=None, s: dict | None = None) -> str:
+def handle_inbox(ev: dict, notes: Notes, clock=None, s: dict | None = None, emit=None) -> str:
     """IU-40: a daily task that warns becomes a to-do due today, exactly once per event."""
     detail = ev.get("detail") or {}
     event_id = detail.get("id") or ev.get("id")
@@ -349,6 +349,19 @@ def handle_inbox(ev: dict, notes: Notes, clock=None, s: dict | None = None) -> s
             to_phone(notes, "messages", f"Website message from {name}", f"{str(d.get('message', ''))[:240]} ({email})",
                      f"{APP_URL}#messages", clock=clock)
         return "created message"
+    if ev.get("detail-type") == "clientrequest.note.requested":  # Fred's ":note" / ":doc" command in a ClientRequest session
+        d = detail.get("data") or {}
+        text = str(d.get("text", "")).strip()[:20000]
+        if not text:
+            return "ignored: empty note"
+        title = str(d.get("title") or text.splitlines()[0])[:200]
+        n = notes.create({"type": "note", "title": title, "body": text, "labels": ["from-clientrequest"], "source": "clientrequest",
+                          "link": f"clientrequest:{event_id}"})
+        if d.get("doc") and emit:  # a Google Doc with the same content, linked both ways (DailyDocuments adds the link back here)
+            emit([{"spec": "daily-event/1", "source": "dailynotes", "type": "note.copy.requested", "id": f"evt-{secrets.token_hex(8)}",
+                   "time": now_iso(clock), "user": "fred", "origin": "suite", "subject": f"dailynotes:note:{n['id']}",
+                   "data": {"note_id": n["id"], "title": title}}])
+        return "created note" + (" and asked for its document" if d.get("doc") else "")
     if ev.get("detail-type") in ("document.created", "calendar.event.created"):  # back links: the document (IU-03) or event (IU-02) made from this note
         d = detail.get("data") or {}
         note = notes.get(str(d.get("note_id") or ""))
@@ -369,7 +382,7 @@ def inbox_handler(event, context):
         return "IU-40 is turned off in settings"
     if event.get("detail-type") == "contact.message.received" and str(s.get("IU-60/enabled", "true")) != "true":
         return "IU-60 is turned off in settings"
-    return handle_inbox(event, Notes(aws.DynamoTable(os.environ["TABLE_NAME"])), s=aws.settings())
+    return handle_inbox(event, Notes(aws.DynamoTable(os.environ["TABLE_NAME"])), s=aws.settings(), emit=aws.put_events)
 
 
 # ---------- Morning digest: a dailytask/1 task ----------

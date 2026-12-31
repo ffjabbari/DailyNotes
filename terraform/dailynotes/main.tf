@@ -183,6 +183,7 @@ locals {
       { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"], Resource = aws_dynamodb_table.notes.arn },
       { Effect = "Allow", Action = ["ssm:GetParametersByPath"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/suite/integrations*" },
       { Effect = "Allow", Action = ["ssm:GetParametersByPath"], Resource = "arn:aws:ssm:us-east-1:${local.account}:parameter/daily/dailynotes*" },
+      { Effect = "Allow", Action = ["events:PutEvents"], Resource = data.aws_cloudwatch_event_bus.suite.arn },
     ]
     digest = [
       { Effect = "Allow", Action = ["dynamodb:Query"], Resource = aws_dynamodb_table.notes.arn },
@@ -262,7 +263,7 @@ resource "aws_lambda_event_source_mapping" "outbox" {
 resource "aws_cloudwatch_event_rule" "inbox" {
   name           = "dailynotes-inbox"
   event_bus_name = var.suite_bus_name
-  event_pattern  = jsonencode({ "detail-type" = ["dailytask.task.warn", "contact.message.received", "document.created", "calendar.event.created"] })
+  event_pattern  = jsonencode({ "detail-type" = ["dailytask.task.warn", "contact.message.received", "document.created", "calendar.event.created", "clientrequest.note.requested"] })
   tags           = { "costaware:component" = "inbox" }
 }
 
